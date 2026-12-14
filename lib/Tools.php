@@ -8,6 +8,7 @@ use rex_api_exception;
 use rex_article;
 use rex_article_cache;
 use rex_article_service;
+use rex_article_slice_history;
 use rex_be_controller;
 use rex_category;
 use rex_category_service;
@@ -19,6 +20,7 @@ use rex_extension_point_art_content_updated;
 use rex_log_file;
 use rex_media;
 use rex_path;
+use rex_plugin;
 use rex_sql;
 use rex_template;
 use rex_user;
@@ -56,6 +58,7 @@ final class Tools
                 ? '- Neue Seiten sind offline. Online oder offline stellst du eine Seite nur, wenn die Person es für genau diese Seite ausdrücklich verlangt. Schlage es nicht vor und tu es nie nebenbei. Der Status gilt pro Sprache.'
                 : '- Neue Seiten sind offline. Online stellen ist nicht deine Aufgabe, das macht die Entwicklung nach Prüfung.',
             '- Nenne nach jeder Änderung den Vorschau-Link der Seite.',
+            '- Änderungen lassen sich zurücknehmen: Für Seiten und für Datentabellen mit Verlauf gibt es Werkzeuge, die frühere Stände zeigen und wiederherstellen.',
             '- Sprich mit der Person ohne Technik: keine IDs und Feldnamen, außer sie fragt danach.',
         ];
 
@@ -90,6 +93,19 @@ final class Tools
                 'clang_id' => $clang,
                 'online' => ['type' => 'boolean'],
             ], ['article_id', 'online'], false);
+        }
+
+        $history = [];
+        if (rex_plugin::get('structure', 'history')->isAvailable()) {
+            $history[] = $this->definition('get_article_history', 'Gespeicherte frühere Stände einer Seite in einer Sprache, neuester zuerst. Jeder Eintrag ist der Stand der ganzen Seite unmittelbar VOR einer Änderung. Um die letzte Änderung zurückzunehmen, den neuesten Eintrag wiederherstellen.', [
+                'article_id' => ['type' => 'integer'],
+                'clang_id' => $clang,
+            ], ['article_id'], true);
+            $history[] = $this->definition('restore_article', 'Setzt alle Blöcke einer Seite in einer Sprache auf einen früheren Stand aus get_article_history zurück. Der jetzige Stand wird vorher selbst als Eintrag gesichert. Die Blöcke bekommen dabei neue IDs – danach get_article neu lesen.', [
+                'article_id' => ['type' => 'integer'],
+                'clang_id' => $clang,
+                'date' => ['type' => 'string', 'description' => 'Zeitpunkt des Eintrags, genau wie von get_article_history geliefert.'],
+            ], ['article_id', 'date'], false);
         }
 
         return array_merge([
@@ -127,7 +143,7 @@ final class Tools
                 'category_id' => ['type' => 'integer', 'description' => 'ID der Kategorie, 0 = oberste Ebene.'],
                 'name' => ['type' => 'string'],
             ], ['category_id', 'name'], false),
-        ], $status, [] === $data->tables() ? [] : $data->definitions());
+        ], $history, $status, [] === $data->tables() ? [] : $data->definitions());
     }
 
     /**
@@ -146,6 +162,8 @@ final class Tools
             'delete_slice' => $this->deleteSlice($args),
             'create_article' => $this->createArticle($args),
             'set_article_status' => $this->setArticleStatus($args),
+            'get_article_history' => $this->getArticleHistory($args),
+            'restore_article' => $this->restoreArticle($args),
             default => (new DataTools($this->addon, $this))->call($name, $args),
         };
     }
@@ -579,6 +597,56 @@ final class Tools
         $this->log('set_article_status', ['article' => $article->getId(), 'clang' => $article->getClangId(), 'from' => $article->isOnline() ? 1 : 0, 'to' => $status]);
 
         return ['ok' => true, 'article_id' => $article->getId(), 'clang_id' => $article->getClangId(), 'online' => 1 === $status, 'url' => $this->url($article)];
+    }
+
+    /**
+     * @param array<mixed> $args
+     * @return array<string, mixed>
+     */
+    private function getArticleHistory(array $args): array
+    {
+        $this->requireHistory();
+        $article = $this->article($this->int($args, 'article_id'), $this->clang($args));
+
+        $snapshots = [];
+        foreach (rex_article_slice_history::getSnapshots($article->getId(), $article->getClangId()) as $row) {
+            $snapshots[] = ['date' => $row['history_date'], 'before' => $row['history_type'], 'user' => $row['history_user']];
+        }
+
+        return [
+            'article_id' => $article->getId(),
+            'clang_id' => $article->getClangId(),
+            'note' => 'Jeder Eintrag ist der Stand vor der unter „before“ genannten Änderung. Ein Stand ohne Blöcke (leere Seite) wird nicht gespeichert.',
+            'snapshots' => $snapshots,
+        ];
+    }
+
+    /**
+     * @param array<mixed> $args
+     * @return array<string, mixed>
+     */
+    private function restoreArticle(array $args): array
+    {
+        $this->requireHistory();
+        $this->requireUser();
+        $article = $this->writableArticle($this->int($args, 'article_id'), $this->clang($args));
+        $date = is_string($args['date'] ?? null) ? $args['date'] : '';
+
+        if (!rex_article_slice_history::restoreSnapshot($date, $article->getId(), $article->getClangId())) {
+            throw new ToolException('Zu diesem Zeitpunkt gibt es für die Seite keinen gespeicherten Stand.');
+        }
+
+        $this->touchArticle($article);
+        $this->log('restore_article', ['article' => $article->getId(), 'clang' => $article->getClangId(), 'date' => $date]);
+
+        return ['ok' => true, 'note' => 'Die Blöcke haben neue IDs.', 'preview_url' => $this->previewUrl($article)];
+    }
+
+    private function requireHistory(): void
+    {
+        if (!rex_plugin::get('structure', 'history')->isAvailable()) {
+            throw new ToolException('Auf dieser Website gibt es keinen Verlauf für Seiten.');
+        }
     }
 
     // ----- Helfer

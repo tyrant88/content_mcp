@@ -6,6 +6,7 @@ use rex;
 use rex_addon;
 use rex_article;
 use rex_extension;
+use rex_extension_point;
 use rex_i18n;
 use rex_media;
 use rex_sql;
@@ -94,6 +95,16 @@ final class DataTools
             ], ['table', 'id', 'values'], false),
         ];
 
+        $definitions[] = $this->tools->definition('get_dataset_history', 'Gespeicherte Stände eines Datensatzes, neuester zuerst (nur bei Tabellen mit Verlauf). Jeder Eintrag ist der Stand NACH einer Änderung; der neueste entspricht also dem jetzigen Stand. Um die letzte Änderung zurückzunehmen, den zweitneuesten Eintrag wiederherstellen.', [
+            'table' => $table,
+            'id' => ['type' => 'integer'],
+        ], ['table', 'id'], true);
+        $definitions[] = $this->tools->definition('restore_dataset', 'Setzt die Felder eines Datensatzes auf einen Stand aus get_dataset_history zurück. Die Sichtbarkeit bleibt, wie sie ist.', [
+            'table' => $table,
+            'id' => ['type' => 'integer'],
+            'snapshot_id' => ['type' => 'integer'],
+        ], ['table', 'id', 'snapshot_id'], false);
+
         if ($this->statusSwitchable()) {
             $definitions[] = $this->tools->definition('set_dataset_status', 'Schaltet die Sichtbarkeit eines Datensatzes um (z. B. sichtbar/versteckt). Nur verwenden, wenn die Person das für genau diesen Datensatz ausdrücklich verlangt – nie von dir aus und nie als Teil einer anderen Aufgabe. Die erlaubten Werte zeigt get_table.', [
                 'table' => $table,
@@ -115,6 +126,9 @@ final class DataTools
      */
     public function call(string $name, array $args): mixed
     {
+        // die YForm-History nimmt außerhalb des Backends sonst „frontend“ als Benutzer
+        rex_extension::register('YCOM_HISTORY_USER', static fn (rex_extension_point $ep) => rex::getUser()?->getLogin() ?? $ep->getSubject());
+
         return match ($name) {
             'list_tables' => $this->listTables(),
             'get_table' => $this->getTable($args),
@@ -123,6 +137,8 @@ final class DataTools
             'create_dataset' => $this->saveDataset($args, false),
             'update_dataset' => $this->saveDataset($args, true),
             'set_dataset_status' => $this->setStatus($args),
+            'get_dataset_history' => $this->getHistory($args),
+            'restore_dataset' => $this->restore($args),
             default => throw new ToolException('Unbekanntes Werkzeug: ' . $name),
         };
     }
@@ -278,6 +294,7 @@ final class DataTools
             if (!$dataset) {
                 throw new ToolException('Den Datensatz ' . $id . ' gibt es in ' . $tableName . ' nicht.');
             }
+            $this->baseline($table, $dataset);
         } else {
             $dataset = rex_yform_manager_dataset::create($tableName);
         }
@@ -318,9 +335,6 @@ final class DataTools
                 }
             }
         }
-
-        // die YForm-History nimmt außerhalb des Backends sonst „frontend“ als Benutzer
-        rex_extension::register('YCOM_HISTORY_USER', static fn () => rex::requireUser()->getLogin());
 
         if (!$dataset->save()) {
             throw new ToolException('Nicht gespeichert: ' . implode(' / ', array_map('strip_tags', $dataset->getMessages())));
@@ -369,9 +383,9 @@ final class DataTools
             throw new ToolException('status muss einer dieser Werte sein: ' . implode(', ', $allowed));
         }
 
+        $this->baseline($table, $dataset);
         $old = $dataset->getValue($name);
         $dataset->setValue($name, $status);
-        rex_extension::register('YCOM_HISTORY_USER', static fn () => rex::requireUser()->getLogin());
         if (!$dataset->save()) {
             throw new ToolException('Nicht gespeichert: ' . implode(' / ', array_map('strip_tags', $dataset->getMessages())));
         }
@@ -411,6 +425,104 @@ final class DataTools
         }
 
         return [];
+    }
+
+    /**
+     * @param array<mixed> $args
+     * @return array<string, mixed>
+     */
+    private function getHistory(array $args): array
+    {
+        $table = $this->historyTable($args);
+        $id = $this->tools->int($args, 'id');
+
+        $snapshots = [];
+        foreach ($this->snapshots($table->getTableName(), $id) as $row) {
+            $snapshots[] = ['snapshot_id' => $row['id'], 'after' => $row['action'], 'user' => $row['user'], 'date' => $row['timestamp']];
+        }
+
+        return [
+            'table' => $table->getTableName(),
+            'id' => $id,
+            'note' => 'Jeder Eintrag ist der Stand nach der unter „after“ genannten Änderung; der neueste entspricht dem jetzigen Stand.',
+            'snapshots' => $snapshots,
+        ];
+    }
+
+    /**
+     * @param array<mixed> $args
+     * @return array<string, mixed>
+     */
+    private function restore(array $args): array
+    {
+        $this->tools->requireUser();
+        $table = $this->historyTable($args);
+        $tableName = $table->getTableName();
+        $id = $this->tools->int($args, 'id');
+        $snapshotId = $this->tools->int($args, 'snapshot_id');
+
+        $dataset = rex_yform_manager_dataset::get($id, $tableName);
+        if (!$dataset) {
+            throw new ToolException('Den Datensatz ' . $id . ' gibt es in ' . $tableName . ' nicht.');
+        }
+        if (!in_array($snapshotId, array_map('intval', array_column($this->snapshots($tableName, $id), 'id')), true)) {
+            throw new ToolException('Der Stand ' . $snapshotId . ' gehört nicht zu diesem Datensatz.');
+        }
+
+        $defaults = $this->tables()[$tableName];
+        $values = [];
+        foreach (rex_sql::factory()->getArray('SELECT field, value FROM ' . rex::getTable('yform_history_field') . ' WHERE history_id = ?', [$snapshotId]) as $row) {
+            $values[$row['field']] = $row['value'];
+        }
+        foreach ($this->fields($table) as $field) {
+            $name = $field->getName();
+            if (isset($values[$name]) && !array_key_exists($name, $defaults) && !in_array($field->getTypeName(), self::AUTO_TYPES, true)) {
+                $dataset->setValue($name, $values[$name]);
+            }
+        }
+
+        if (!$dataset->save()) {
+            throw new ToolException('Nicht gespeichert: ' . implode(' / ', array_map('strip_tags', $dataset->getMessages())));
+        }
+
+        $this->tools->log('restore_dataset', ['table' => $tableName, 'id' => $id, 'snapshot' => $snapshotId]);
+
+        return ['ok' => true, 'table' => $tableName, 'id' => $id];
+    }
+
+    /**
+     * @param array<mixed> $args
+     */
+    private function historyTable(array $args): rex_yform_manager_table
+    {
+        $table = $this->table($args);
+        if (!$table->hasHistory()) {
+            throw new ToolException('Für ' . $table->getTableName() . ' gibt es keinen Verlauf.');
+        }
+
+        return $table;
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function snapshots(string $tableName, int $id): array
+    {
+        return rex_sql::factory()->getArray(
+            'SELECT id, action, user, timestamp FROM ' . rex::getTable('yform_history') . ' WHERE table_name = ? AND dataset_id = ? ORDER BY id DESC',
+            [$tableName, $id],
+        );
+    }
+
+    /**
+     * YForm sichert den Stand nach dem Speichern. Hat ein Datensatz noch keinen Eintrag,
+     * wird der Ausgangsstand vorab gesichert, sonst ließe sich die erste Änderung nicht zurücknehmen.
+     */
+    private function baseline(rex_yform_manager_table $table, rex_yform_manager_dataset $dataset): void
+    {
+        if ($table->hasHistory() && [] === $this->snapshots($table->getTableName(), $dataset->getId())) {
+            $dataset->makeSnapshot(rex_yform_manager_dataset::ACTION_UPDATE);
+        }
     }
 
     private function nextPrio(string $tableName, rex_yform_manager_field $field): int
