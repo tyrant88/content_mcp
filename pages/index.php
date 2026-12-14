@@ -51,6 +51,13 @@ $field = $form->addTextAreaField('yform_tables');
 $field->setLabel($addon->i18n('yform_tables'));
 $field->setNotice($addon->i18n('yform_tables_note'));
 
+$field = $form->addSelectField('status_switch');
+$field->setLabel($addon->i18n('status_switch'));
+$field->setNotice($addon->i18n('status_switch_note'));
+$select = $field->getSelect();
+$select->addOption($addon->i18n('status_switch_no'), 0);
+$select->addOption($addon->i18n('status_switch_yes'), 1);
+
 $fragment = new rex_fragment();
 $fragment->setVar('class', 'edit', false);
 $fragment->setVar('title', $addon->i18n('settings'), false);

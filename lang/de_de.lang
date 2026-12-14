@@ -20,3 +20,7 @@ mcp_server_log_tool = Werkzeug
 mcp_server_log_detail = Angaben
 mcp_server_yform_tables = Freigegebene YForm-Tabellen
 mcp_server_yform_tables_note = Eine Tabelle pro Zeile. Dahinter optional feld=wert für neue Datensätze, z. B. rex_products status=H – dieses Feld kann der Server danach nicht mehr ändern.
+mcp_server_status_switch = Status schalten
+mcp_server_status_switch_note = Seiten online/offline und bei Datensätzen das Feld aus der Vorgabe (feld=wert) der freigegebenen Tabellen. Der Server schaltet nur auf ausdrückliche Anweisung im Chat.
+mcp_server_status_switch_no = nein, nur im Backend
+mcp_server_status_switch_yes = ja, auf ausdrückliche Anweisung

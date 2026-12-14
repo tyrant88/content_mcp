@@ -10,6 +10,7 @@ use rex_article_cache;
 use rex_article_service;
 use rex_be_controller;
 use rex_category;
+use rex_category_service;
 use rex_clang;
 use rex_content_service;
 use rex_extension;
@@ -51,14 +52,18 @@ final class Tools
             '- Inhalte sind sprachspezifisch: Jede Sprache hat eigene Blöcke. Ändere nur die Sprache, um die es geht, und weise auf die anderen Sprachen hin.',
             '- Texte, die dir die Person liefert, übernimmst du unverändert. Eigene Texte schreibst du nur, wenn sie darum bittet.',
             '- Bilder und Dateien: nur Dateinamen verwenden, die es im Medienpool schon gibt (du siehst sie in vorhandenen Blöcken). Hochladen geht hier nicht.',
-            '- Neue Seiten sind offline. Online stellen ist nicht deine Aufgabe, das macht die Entwicklung nach Prüfung.',
+            (new DataTools($this->addon, $this))->statusSwitchable()
+                ? '- Neue Seiten sind offline. Online oder offline stellst du eine Seite nur, wenn die Person es für genau diese Seite ausdrücklich verlangt. Schlage es nicht vor und tu es nie nebenbei. Der Status gilt pro Sprache.'
+                : '- Neue Seiten sind offline. Online stellen ist nicht deine Aufgabe, das macht die Entwicklung nach Prüfung.',
             '- Nenne nach jeder Änderung den Vorschau-Link der Seite.',
             '- Sprich mit der Person ohne Technik: keine IDs und Feldnamen, außer sie fragt danach.',
         ];
 
         if ([] !== (new DataTools($this->addon, $this))->tables()) {
             $lines[] = '- Neben den Seiten gibt es Datentabellen (list_tables), zum Beispiel Produkte oder News. Lies vor dem Anlegen get_table und richte dich nach den Beispieldatensätzen. Felder mit Endung _de/_en sind die Sprachfassungen im selben Datensatz; fülle alle Sprachen oder sag, welche fehlt.';
-            $lines[] = '- Neue Datensätze sind zunächst nicht sichtbar. Sichtbar schalten ist nicht deine Aufgabe.';
+            $lines[] = (new DataTools($this->addon, $this))->statusSwitchable()
+                ? '- Neue Datensätze sind zunächst nicht sichtbar. Sichtbar oder unsichtbar schaltest du einen Datensatz nur, wenn die Person es für genau diesen Datensatz ausdrücklich verlangt. Schlage es nicht vor und tu es nie nebenbei.'
+                : '- Neue Datensätze sind zunächst nicht sichtbar. Sichtbar schalten ist nicht deine Aufgabe.';
         }
 
         return implode("\n", $lines);
@@ -77,6 +82,15 @@ final class Tools
         $clang = ['type' => 'integer', 'description' => 'Sprach-ID aus get_structure. Ohne Angabe die Standardsprache.'];
 
         $data = new DataTools($this->addon, $this);
+
+        $status = [];
+        if ($data->statusSwitchable()) {
+            $status[] = $this->definition('set_article_status', 'Stellt eine Seite in einer Sprache online oder offline. Nur verwenden, wenn die Person das für genau diese Seite ausdrücklich verlangt – nie von dir aus und nie als Teil einer anderen Aufgabe.', [
+                'article_id' => ['type' => 'integer'],
+                'clang_id' => $clang,
+                'online' => ['type' => 'boolean'],
+            ], ['article_id', 'online'], false);
+        }
 
         return array_merge([
             $this->definition('get_structure', 'Seitenbaum der Website: Sprachen, Kategorien und Artikel mit ID, Name, Online-Status und Adresse.', [
@@ -113,7 +127,7 @@ final class Tools
                 'category_id' => ['type' => 'integer', 'description' => 'ID der Kategorie, 0 = oberste Ebene.'],
                 'name' => ['type' => 'string'],
             ], ['category_id', 'name'], false),
-        ], [] === $data->tables() ? [] : $data->definitions());
+        ], $status, [] === $data->tables() ? [] : $data->definitions());
     }
 
     /**
@@ -131,6 +145,7 @@ final class Tools
             'move_slice' => $this->moveSlice($args),
             'delete_slice' => $this->deleteSlice($args),
             'create_article' => $this->createArticle($args),
+            'set_article_status' => $this->setArticleStatus($args),
             default => (new DataTools($this->addon, $this))->call($name, $args),
         };
     }
@@ -527,6 +542,43 @@ final class Tools
             'note' => 'Die Seite ist offline und existiert in allen Sprachen, noch ohne Blöcke.',
             'preview_url' => $this->previewUrl($article),
         ];
+    }
+
+    /**
+     * @param array<mixed> $args
+     * @return array<string, mixed>
+     */
+    private function setArticleStatus(array $args): array
+    {
+        if (!(new DataTools($this->addon, $this))->statusSwitchable()) {
+            throw new ToolException('Unbekanntes Werkzeug: set_article_status');
+        }
+
+        $this->requireUser();
+        $article = $this->article($this->int($args, 'article_id'), $this->clang($args));
+        if (!is_bool($args['online'] ?? null)) {
+            throw new ToolException('online muss true oder false sein.');
+        }
+        $status = $args['online'] ? 1 : 0;
+
+        try {
+            if ($article->isStartArticle()) {
+                rex_category_service::categoryStatus($article->getId(), $article->getClangId(), $status);
+            } else {
+                rex_article_service::articleStatus($article->getId(), $article->getClangId(), $status);
+            }
+        } catch (rex_api_exception $e) {
+            throw new ToolException($e->getMessage());
+        }
+
+        if (class_exists(rex_yrewrite::class)) {
+            // yrewrite erneuert seine Pfade bei Statuswechseln nur im Backend
+            rex_yrewrite::generatePathFile([]);
+        }
+
+        $this->log('set_article_status', ['article' => $article->getId(), 'clang' => $article->getClangId(), 'from' => $article->isOnline() ? 1 : 0, 'to' => $status]);
+
+        return ['ok' => true, 'article_id' => $article->getId(), 'clang_id' => $article->getClangId(), 'online' => 1 === $status, 'url' => $this->url($article)];
     }
 
     // ----- Helfer

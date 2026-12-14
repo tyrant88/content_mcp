@@ -70,7 +70,7 @@ final class DataTools
             'additionalProperties' => true,
         ];
 
-        return [
+        $definitions = [
             $this->tools->definition('list_tables', 'Datentabellen der Website (z. B. Produkte, News) mit Anzahl der Datensätze.', [], [], true),
             $this->tools->definition('get_table', 'Eine Datentabelle im Detail: Felder mit Typ und Auswahlwerten, dazu Beispieldatensätze.', [
                 'table' => $table,
@@ -93,6 +93,21 @@ final class DataTools
                 'values' => $values,
             ], ['table', 'id', 'values'], false),
         ];
+
+        if ($this->statusSwitchable()) {
+            $definitions[] = $this->tools->definition('set_dataset_status', 'Schaltet die Sichtbarkeit eines Datensatzes um (z. B. sichtbar/versteckt). Nur verwenden, wenn die Person das für genau diesen Datensatz ausdrücklich verlangt – nie von dir aus und nie als Teil einer anderen Aufgabe. Die erlaubten Werte zeigt get_table.', [
+                'table' => $table,
+                'id' => ['type' => 'integer'],
+                'status' => ['type' => 'string', 'description' => 'Neuer Wert des Sichtbarkeitsfelds.'],
+            ], ['table', 'id', 'status'], false);
+        }
+
+        return $definitions;
+    }
+
+    public function statusSwitchable(): bool
+    {
+        return 1 == $this->addon->getConfig('status_switch');
     }
 
     /**
@@ -107,6 +122,7 @@ final class DataTools
             'get_dataset' => $this->getDataset($args),
             'create_dataset' => $this->saveDataset($args, false),
             'update_dataset' => $this->saveDataset($args, true),
+            'set_dataset_status' => $this->setStatus($args),
             default => throw new ToolException('Unbekanntes Werkzeug: ' . $name),
         };
     }
@@ -157,7 +173,8 @@ final class DataTools
             if (in_array($field->getTypeName(), self::AUTO_TYPES, true)) {
                 $info['note'] = 'wird automatisch gesetzt';
             } elseif (array_key_exists($name, $defaults)) {
-                $info['note'] = 'steuert die Sichtbarkeit und wird nur im Backend geändert; neue Datensätze bekommen „' . $defaults[$name] . '“';
+                $info['note'] = 'steuert die Sichtbarkeit; neue Datensätze bekommen „' . $defaults[$name] . '“. '
+                    . ($this->statusSwitchable() ? 'Ändern nur mit set_dataset_status auf ausdrückliche Anweisung der Person.' : 'Wird nur im Backend geändert.');
             }
 
             $fields[] = $info;
@@ -278,7 +295,7 @@ final class DataTools
                 throw new ToolException('Das Feld ' . $name . ' wird automatisch gesetzt.');
             }
             if (array_key_exists($name, $defaults)) {
-                throw new ToolException('Das Feld ' . $name . ' steuert die Sichtbarkeit und wird nur im Backend geändert.');
+                throw new ToolException('Das Feld ' . $name . ' steuert die Sichtbarkeit und lässt sich hier nicht setzen.');
             }
 
             $dataset->setValue($name, $this->value($fields[$name], $value));
@@ -317,6 +334,83 @@ final class DataTools
         }
 
         return $result;
+    }
+
+    /**
+     * @param array<mixed> $args
+     * @return array<string, mixed>
+     */
+    private function setStatus(array $args): array
+    {
+        if (!$this->statusSwitchable()) {
+            throw new ToolException('Unbekanntes Werkzeug: set_dataset_status');
+        }
+
+        $this->tools->requireUser();
+        $table = $this->table($args);
+        $tableName = $table->getTableName();
+        $name = array_key_first($this->tables()[$tableName]);
+        if (null === $name) {
+            throw new ToolException('Für ' . $tableName . ' ist kein Sichtbarkeitsfeld festgelegt.');
+        }
+
+        $id = $this->tools->int($args, 'id');
+        $dataset = rex_yform_manager_dataset::get($id, $tableName);
+        if (!$dataset) {
+            throw new ToolException('Den Datensatz ' . $id . ' gibt es in ' . $tableName . ' nicht.');
+        }
+
+        $status = $args['status'] ?? null;
+        if (is_int($status) || is_bool($status)) {
+            $status = strval(intval($status));
+        }
+        $allowed = $this->statusValues($table, $name);
+        if (!is_string($status) || ([] !== $allowed && !in_array($status, $allowed, true))) {
+            throw new ToolException('status muss einer dieser Werte sein: ' . implode(', ', $allowed));
+        }
+
+        $old = $dataset->getValue($name);
+        $dataset->setValue($name, $status);
+        rex_extension::register('YCOM_HISTORY_USER', static fn () => rex::requireUser()->getLogin());
+        if (!$dataset->save()) {
+            throw new ToolException('Nicht gespeichert: ' . implode(' / ', array_map('strip_tags', $dataset->getMessages())));
+        }
+
+        $this->tools->log('set_dataset_status', ['table' => $tableName, 'id' => $id, 'field' => $name, 'from' => $old, 'to' => $status]);
+
+        return ['ok' => true, 'table' => $tableName, 'id' => $id, $name => $status];
+    }
+
+    /**
+     * Erlaubte Werte des Sichtbarkeitsfelds; leer, wenn sie sich nicht aus der Felddefinition ergeben.
+     *
+     * @return list<string>
+     */
+    private function statusValues(rex_yform_manager_table $table, string $name): array
+    {
+        foreach ($this->fields($table) as $field) {
+            if ($field->getName() !== $name) {
+                continue;
+            }
+            if ('checkbox' === $field->getTypeName()) {
+                return ['0', '1'];
+            }
+
+            $choices = $field->getElement('choices');
+            if ('choice' !== $field->getTypeName() || !is_string($choices) || 1 === preg_match('/^\s*(select|\{|\[)/i', $choices) || str_contains($choices, '::')) {
+                return [];
+            }
+
+            $values = [];
+            foreach (explode(',', $choices) as $choice) {
+                $parts = explode('=', $choice);
+                $values[] = trim(end($parts));
+            }
+
+            return $values;
+        }
+
+        return [];
     }
 
     private function nextPrio(string $tableName, rex_yform_manager_field $field): int
