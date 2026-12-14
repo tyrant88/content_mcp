@@ -18,3 +18,5 @@ mcp_server_log_empty = Noch keine Einträge.
 mcp_server_log_time = Zeit
 mcp_server_log_tool = Werkzeug
 mcp_server_log_detail = Angaben
+mcp_server_yform_tables = Freigegebene YForm-Tabellen
+mcp_server_yform_tables_note = Eine Tabelle pro Zeile. Dahinter optional feld=wert für neue Datensätze, z. B. rex_products status=H – dieses Feld kann der Server danach nicht mehr ändern.

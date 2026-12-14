@@ -47,6 +47,10 @@ $field = $form->addTextField('preview_query');
 $field->setLabel($addon->i18n('preview_query'));
 $field->setNotice($addon->i18n('preview_query_note'));
 
+$field = $form->addTextAreaField('yform_tables');
+$field->setLabel($addon->i18n('yform_tables'));
+$field->setNotice($addon->i18n('yform_tables_note'));
+
 $fragment = new rex_fragment();
 $fragment->setVar('class', 'edit', false);
 $fragment->setVar('title', $addon->i18n('settings'), false);

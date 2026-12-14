@@ -42,7 +42,7 @@ final class Tools
 
     public function instructions(): string
     {
-        return implode("\n", [
+        $lines = [
             'Du arbeitest an der REDAXO-Website „' . rex::getServerName() . '“ (' . rex::getServer() . ').',
             'Eine Seite (Artikel) besteht aus Blöcken (Slices). Jeder Block gehört zu einem Modul, das seine Felder und sein Aussehen festlegt.',
             'Regeln:',
@@ -54,7 +54,14 @@ final class Tools
             '- Neue Seiten sind offline. Online stellen ist nicht deine Aufgabe, das macht die Entwicklung nach Prüfung.',
             '- Nenne nach jeder Änderung den Vorschau-Link der Seite.',
             '- Sprich mit der Person ohne Technik: keine IDs und Feldnamen, außer sie fragt danach.',
-        ]);
+        ];
+
+        if ([] !== (new DataTools($this->addon, $this))->tables()) {
+            $lines[] = '- Neben den Seiten gibt es Datentabellen (list_tables), zum Beispiel Produkte oder News. Lies vor dem Anlegen get_table und richte dich nach den Beispieldatensätzen. Felder mit Endung _de/_en sind die Sprachfassungen im selben Datensatz; fülle alle Sprachen oder sag, welche fehlt.';
+            $lines[] = '- Neue Datensätze sind zunächst nicht sichtbar. Sichtbar schalten ist nicht deine Aufgabe.';
+        }
+
+        return implode("\n", $lines);
     }
 
     /**
@@ -69,7 +76,9 @@ final class Tools
         ];
         $clang = ['type' => 'integer', 'description' => 'Sprach-ID aus get_structure. Ohne Angabe die Standardsprache.'];
 
-        return [
+        $data = new DataTools($this->addon, $this);
+
+        return array_merge([
             $this->definition('get_structure', 'Seitenbaum der Website: Sprachen, Kategorien und Artikel mit ID, Name, Online-Status und Adresse.', [
                 'clang_id' => $clang,
             ], [], true),
@@ -104,7 +113,7 @@ final class Tools
                 'category_id' => ['type' => 'integer', 'description' => 'ID der Kategorie, 0 = oberste Ebene.'],
                 'name' => ['type' => 'string'],
             ], ['category_id', 'name'], false),
-        ];
+        ], [] === $data->tables() ? [] : $data->definitions());
     }
 
     /**
@@ -122,7 +131,7 @@ final class Tools
             'move_slice' => $this->moveSlice($args),
             'delete_slice' => $this->deleteSlice($args),
             'create_article' => $this->createArticle($args),
-            default => throw new ToolException('Unbekanntes Werkzeug: ' . $name),
+            default => (new DataTools($this->addon, $this))->call($name, $args),
         };
     }
 
@@ -131,7 +140,7 @@ final class Tools
      * @param list<string> $required
      * @return array<string, mixed>
      */
-    private function definition(string $name, string $description, array $properties, array $required, bool $readOnly): array
+    public function definition(string $name, string $description, array $properties, array $required, bool $readOnly): array
     {
         return [
             'name' => $name,
@@ -525,7 +534,7 @@ final class Tools
     /**
      * @param array<mixed> $args
      */
-    private function int(array $args, string $key): int
+    public function int(array $args, string $key): int
     {
         $value = $args[$key] ?? null;
         if (is_int($value)) {
@@ -698,7 +707,7 @@ final class Tools
         return intval($id);
     }
 
-    private function requireUser(): void
+    public function requireUser(): void
     {
         $login = $this->addon->getConfig('user');
         $user = is_string($login) && '' !== $login ? rex_user::forLogin($login) : null;
@@ -743,7 +752,7 @@ final class Tools
     /**
      * @param array<string, mixed> $detail
      */
-    private function log(string $tool, array $detail): void
+    public function log(string $tool, array $detail): void
     {
         rex_log_file::factory(self::logPath(), 2_000_000)->add([
             $tool,
