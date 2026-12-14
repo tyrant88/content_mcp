@@ -1,0 +1,20 @@
+mcp_server_title = MCP-Server
+mcp_server_endpoint = Adresse für den Connector
+mcp_server_endpoint_note = Im Connector als Request-Header „Authorization: Bearer“ den Token eintragen.
+mcp_server_settings = Einstellungen
+mcp_server_token = Token
+mcp_server_user = Benutzer für Änderungen
+mcp_server_user_note = Unter diesem Backend-Benutzer werden Änderungen gespeichert (Bearbeiter, History). Ohne Benutzer ist nur Lesen möglich.
+mcp_server_user_none = – nur lesen –
+mcp_server_online_edit = Online-Seiten ändern
+mcp_server_online_edit_no = nein, nur Offline-Seiten
+mcp_server_online_edit_yes = ja
+mcp_server_blocked_modules = Gesperrte Module
+mcp_server_blocked_modules_note = Diese Module sieht der Server nicht und setzt sie nicht ein.
+mcp_server_preview_query = Parameter für Vorschau-Links
+mcp_server_preview_query_note = Wird an Vorschau-Links angehängt, z. B. preview=1
+mcp_server_log = Protokoll
+mcp_server_log_empty = Noch keine Einträge.
+mcp_server_log_time = Zeit
+mcp_server_log_tool = Werkzeug
+mcp_server_log_detail = Angaben
