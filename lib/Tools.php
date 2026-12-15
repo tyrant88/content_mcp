@@ -143,6 +143,9 @@ final class Tools
                 'category_id' => ['type' => 'integer', 'description' => 'ID der Kategorie, 0 = oberste Ebene.'],
                 'name' => ['type' => 'string'],
             ], ['category_id', 'name'], false),
+            $this->definition('delete_article', 'Löscht eine Seite samt Blöcken in allen Sprachen, endgültig und ohne Verlauf. Geht nur bei Seiten, die über diesen Server angelegt wurden; alle anderen lassen sich hier nicht löschen.', [
+                'article_id' => ['type' => 'integer'],
+            ], ['article_id'], false),
         ], $history, $status, [] === $data->tables() ? [] : $data->definitions());
     }
 
@@ -161,6 +164,7 @@ final class Tools
             'move_slice' => $this->moveSlice($args),
             'delete_slice' => $this->deleteSlice($args),
             'create_article' => $this->createArticle($args),
+            'delete_article' => $this->deleteArticle($args),
             'set_article_status' => $this->setArticleStatus($args),
             'get_article_history' => $this->getArticleHistory($args),
             'restore_article' => $this->restoreArticle($args),
@@ -183,7 +187,7 @@ final class Tools
                 'properties' => [] === $properties ? new stdClass() : $properties,
                 'required' => $required,
             ],
-            'annotations' => ['readOnlyHint' => $readOnly, 'destructiveHint' => 'delete_slice' === $name, 'openWorldHint' => false],
+            'annotations' => ['readOnlyHint' => $readOnly, 'destructiveHint' => str_starts_with($name, 'delete_'), 'openWorldHint' => false],
         ];
     }
 
@@ -560,6 +564,41 @@ final class Tools
             'note' => 'Die Seite ist offline und existiert in allen Sprachen, noch ohne Blöcke.',
             'preview_url' => $this->previewUrl($article),
         ];
+    }
+
+    /**
+     * @param array<mixed> $args
+     * @return array<string, mixed>
+     */
+    private function deleteArticle(array $args): array
+    {
+        $this->requireUser();
+        $article = $this->article($this->int($args, 'article_id'), rex_clang::getStartId());
+        if ($article->isStartArticle()) {
+            throw new ToolException('Kategorien lassen sich hier nicht löschen.');
+        }
+
+        $login = rex::requireUser()->getLogin();
+        foreach (rex_sql::factory()->getArray('SELECT createuser FROM ' . rex::getTable('article') . ' WHERE id = ?', [$article->getId()]) as $row) {
+            if ($row['createuser'] !== $login) {
+                throw new ToolException('Diese Seite wurde nicht über diesen Server angelegt und lässt sich hier nicht löschen.');
+            }
+        }
+
+        try {
+            rex_article_service::deleteArticle($article->getId());
+        } catch (rex_api_exception $e) {
+            throw new ToolException($e->getMessage());
+        }
+
+        if (class_exists(rex_yrewrite::class)) {
+            // yrewrite erneuert seine Pfade beim Löschen nur im Backend
+            rex_yrewrite::generatePathFile([]);
+        }
+
+        $this->log('delete_article', ['article' => $article->getId(), 'name' => $article->getName()]);
+
+        return ['ok' => true, 'article_id' => $article->getId(), 'deleted' => true];
     }
 
     /**

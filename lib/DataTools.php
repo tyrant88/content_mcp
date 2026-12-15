@@ -105,6 +105,11 @@ final class DataTools
             'snapshot_id' => ['type' => 'integer'],
         ], ['table', 'id', 'snapshot_id'], false);
 
+        $definitions[] = $this->tools->definition('delete_dataset', 'Löscht einen Datensatz. Geht nur bei Datensätzen, die über diesen Server angelegt wurden (laut Verlauf); alle anderen lassen sich hier nicht löschen.', [
+            'table' => $table,
+            'id' => ['type' => 'integer'],
+        ], ['table', 'id'], false);
+
         if ($this->statusSwitchable()) {
             $definitions[] = $this->tools->definition('set_dataset_status', 'Schaltet die Sichtbarkeit eines Datensatzes um (z. B. sichtbar/versteckt). Nur verwenden, wenn die Person das für genau diesen Datensatz ausdrücklich verlangt – nie von dir aus und nie als Teil einer anderen Aufgabe. Die erlaubten Werte zeigt get_table.', [
                 'table' => $table,
@@ -139,6 +144,7 @@ final class DataTools
             'set_dataset_status' => $this->setStatus($args),
             'get_dataset_history' => $this->getHistory($args),
             'restore_dataset' => $this->restore($args),
+            'delete_dataset' => $this->delete($args),
             default => throw new ToolException('Unbekanntes Werkzeug: ' . $name),
         };
     }
@@ -488,6 +494,38 @@ final class DataTools
         $this->tools->log('restore_dataset', ['table' => $tableName, 'id' => $id, 'snapshot' => $snapshotId]);
 
         return ['ok' => true, 'table' => $tableName, 'id' => $id];
+    }
+
+    /**
+     * @param array<mixed> $args
+     * @return array<string, mixed>
+     */
+    private function delete(array $args): array
+    {
+        $this->tools->requireUser();
+        $table = $this->historyTable($args);
+        $tableName = $table->getTableName();
+        $id = $this->tools->int($args, 'id');
+
+        $dataset = rex_yform_manager_dataset::get($id, $tableName);
+        if (!$dataset) {
+            throw new ToolException('Den Datensatz ' . $id . ' gibt es in ' . $tableName . ' nicht.');
+        }
+
+        // ältester Verlaufseintrag: angelegt vom Benutzer dieses Servers?
+        $snapshots = $this->snapshots($tableName, $id);
+        $first = [] === $snapshots ? null : $snapshots[array_key_last($snapshots)];
+        if (null === $first || rex_yform_manager_dataset::ACTION_CREATE !== $first['action'] || $first['user'] !== rex::requireUser()->getLogin()) {
+            throw new ToolException('Dieser Datensatz wurde nicht über diesen Server angelegt und lässt sich hier nicht löschen.');
+        }
+
+        if (!$dataset->delete()) {
+            throw new ToolException('Der Datensatz ließ sich nicht löschen.');
+        }
+
+        $this->tools->log('delete_dataset', ['table' => $tableName, 'id' => $id]);
+
+        return ['ok' => true, 'table' => $tableName, 'id' => $id, 'deleted' => true];
     }
 
     /**
