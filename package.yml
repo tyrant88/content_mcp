@@ -1,5 +1,5 @@
 package: mcp_server
-version: '0.6.0'
+version: '0.7.0'
 author: Laut und Schoen
 supportpage: https://lautundschoen.de
 # nach yrewrite laden: dessen PACKAGES_INCLUDED (EARLY) muss vor unserem laufen
@@ -14,4 +14,5 @@ requires:
     redaxo: '^5.17'
     php: '>=8.1'
     packages:
+        mediapool: '^2.11'
         structure/content: '^2.17'

@@ -52,7 +52,7 @@ final class Tools
             '- Lies vor dem ersten Einsatz eines Moduls get_module und belege die Felder so wie in den Beispielblöcken (gleiche Feldnamen, gleiche Werteformate, gleiche HTML-Auszeichnung im Fließtext).',
             '- Inhalte sind sprachspezifisch: Jede Sprache hat eigene Blöcke. Ändere nur die Sprache, um die es geht, und weise auf die anderen Sprachen hin.',
             '- Texte, die dir die Person liefert, übernimmst du unverändert. Eigene Texte schreibst du nur, wenn sie darum bittet.',
-            '- Bilder und Dateien: nur Dateinamen verwenden, die es im Medienpool schon gibt (du siehst sie in vorhandenen Blöcken). Hochladen geht hier nicht.',
+            '- Bilder und Dateien: nur Dateinamen verwenden, die es im Medienpool schon gibt (du siehst sie in vorhandenen Blöcken und in list_uploads). Neue Dateien der Person kommen über create_upload_link in den Medienpool: wenn möglich lädst du sie selbst hoch, sonst gibst du ihr den Link. Nur Dateien hochladen, die die Person dir gegeben hat.',
             (new DataTools($this->addon, $this))->statusSwitchable()
                 ? '- Neue Seiten sind offline. Online oder offline stellst du eine Seite nur, wenn die Person es für genau diese Seite ausdrücklich verlangt. Schlage es nicht vor und tu es nie nebenbei. Der Status gilt pro Sprache.'
                 : '- Neue Seiten sind offline. Online stellen ist nicht deine Aufgabe, das macht die Entwicklung nach Prüfung.',
@@ -145,7 +145,7 @@ final class Tools
             $this->definition('delete_article', 'Löscht eine Seite samt Blöcken in allen Sprachen. Geht nur bei Seiten, die über diesen Server angelegt wurden; alle anderen lassen sich hier nicht löschen.', [
                 'article_id' => ['type' => 'integer'],
             ], ['article_id'], false),
-        ], $history, $status, [] === $data->tables() ? [] : $data->definitions());
+        ], (new Upload($this->addon, $this))->definitions(), $history, $status, [] === $data->tables() ? [] : $data->definitions());
     }
 
     /**
@@ -167,6 +167,9 @@ final class Tools
             'set_article_status' => $this->setArticleStatus($args),
             'list_changes' => $this->listChanges($args),
             'undo_change' => $this->undoChange($args),
+            'create_upload_link' => (new Upload($this->addon, $this))->createLink(),
+            'list_uploads' => (new Upload($this->addon, $this))->listUploads(),
+            'delete_upload' => (new Upload($this->addon, $this))->delete($args),
             default => (new DataTools($this->addon, $this))->call($name, $args),
         };
     }
@@ -728,6 +731,9 @@ final class Tools
                     $item['clang_id'] = $entry['clang_id'];
                 }
                 $item += $this->describe($entry);
+            } elseif (rex::getTable('media') === $entry['object_table']) {
+                $item['filename'] = ($entry['state_after'] ?? $entry['state_before'])['filename'];
+                $item['change'] = null === $entry['state_after'] ? 'Datei gelöscht' : 'Datei hochgeladen';
             } elseif (isset($data->tables()[$entry['object_table']])) {
                 $item['table'] = $entry['object_table'];
                 $item['id'] = $entry['object_id'];
@@ -832,7 +838,10 @@ final class Tools
             throw new ToolException('Diese Änderung gibt es nicht.');
         }
         if (null === $entry['state_before']) {
-            throw new ToolException('Hier wurde etwas angelegt. Zum Entfernen delete_article oder delete_dataset verwenden.');
+            throw new ToolException('Hier wurde etwas angelegt. Zum Entfernen delete_article, delete_dataset oder delete_upload verwenden.');
+        }
+        if (rex::getTable('media') === $entry['object_table']) {
+            throw new ToolException('Gelöschte Dateien lassen sich nicht zurückholen, sie müssen neu hochgeladen werden.');
         }
         $force = true === ($args['force'] ?? false);
 
