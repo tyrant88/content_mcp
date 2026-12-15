@@ -95,17 +95,7 @@ final class DataTools
             ], ['table', 'id', 'values'], false),
         ];
 
-        $definitions[] = $this->tools->definition('get_dataset_history', 'Gespeicherte Stände eines Datensatzes, neuester zuerst (nur bei Tabellen mit Verlauf). Jeder Eintrag ist der Stand NACH einer Änderung; der neueste entspricht also dem jetzigen Stand. Um die letzte Änderung zurückzunehmen, den zweitneuesten Eintrag wiederherstellen.', [
-            'table' => $table,
-            'id' => ['type' => 'integer'],
-        ], ['table', 'id'], true);
-        $definitions[] = $this->tools->definition('restore_dataset', 'Setzt die Felder eines Datensatzes auf einen Stand aus get_dataset_history zurück. Die Sichtbarkeit bleibt, wie sie ist.', [
-            'table' => $table,
-            'id' => ['type' => 'integer'],
-            'snapshot_id' => ['type' => 'integer'],
-        ], ['table', 'id', 'snapshot_id'], false);
-
-        $definitions[] = $this->tools->definition('delete_dataset', 'Löscht einen Datensatz. Geht nur bei Datensätzen, die über diesen Server angelegt wurden (laut Verlauf); alle anderen lassen sich hier nicht löschen.', [
+        $definitions[] = $this->tools->definition('delete_dataset', 'Löscht einen Datensatz. Geht nur bei Datensätzen, die über diesen Server angelegt wurden; alle anderen lassen sich hier nicht löschen.', [
             'table' => $table,
             'id' => ['type' => 'integer'],
         ], ['table', 'id'], false);
@@ -142,8 +132,6 @@ final class DataTools
             'create_dataset' => $this->saveDataset($args, false),
             'update_dataset' => $this->saveDataset($args, true),
             'set_dataset_status' => $this->setStatus($args),
-            'get_dataset_history' => $this->getHistory($args),
-            'restore_dataset' => $this->restore($args),
             'delete_dataset' => $this->delete($args),
             default => throw new ToolException('Unbekanntes Werkzeug: ' . $name),
         };
@@ -300,8 +288,9 @@ final class DataTools
             if (!$dataset) {
                 throw new ToolException('Den Datensatz ' . $id . ' gibt es in ' . $tableName . ' nicht.');
             }
-            $this->baseline($table, $dataset);
+            $before = $this->state($tableName, $id);
         } else {
+            $before = null;
             $dataset = rex_yform_manager_dataset::create($tableName);
         }
 
@@ -346,9 +335,11 @@ final class DataTools
             throw new ToolException('Nicht gespeichert: ' . implode(' / ', array_map('strip_tags', $dataset->getMessages())));
         }
 
-        $this->tools->log($update ? 'update_dataset' : 'create_dataset', ['table' => $tableName, 'id' => $dataset->getId(), 'fields' => array_keys($input)]);
+        $tool = $update ? 'update_dataset' : 'create_dataset';
+        $changeId = History::record($tool, $tableName, $dataset->getId(), 0, $before, $this->state($tableName, $dataset->getId()));
+        $this->tools->log($tool, ['table' => $tableName, 'id' => $dataset->getId(), 'fields' => array_keys($input)]);
 
-        $result = ['ok' => true, 'table' => $tableName, 'id' => $dataset->getId()];
+        $result = ['ok' => true, 'table' => $tableName, 'id' => $dataset->getId(), 'change_id' => $changeId];
         if (!$update && [] !== $defaults) {
             $result['note'] = 'Der Datensatz ist noch nicht sichtbar. Sichtbar schaltet ihn jemand im Backend.';
         }
@@ -389,16 +380,17 @@ final class DataTools
             throw new ToolException('status muss einer dieser Werte sein: ' . implode(', ', $allowed));
         }
 
-        $this->baseline($table, $dataset);
+        $before = $this->state($tableName, $id);
         $old = $dataset->getValue($name);
         $dataset->setValue($name, $status);
         if (!$dataset->save()) {
             throw new ToolException('Nicht gespeichert: ' . implode(' / ', array_map('strip_tags', $dataset->getMessages())));
         }
 
+        $changeId = History::record('set_dataset_status', $tableName, $id, 0, $before, $this->state($tableName, $id));
         $this->tools->log('set_dataset_status', ['table' => $tableName, 'id' => $id, 'field' => $name, 'from' => $old, 'to' => $status]);
 
-        return ['ok' => true, 'table' => $tableName, 'id' => $id, $name => $status];
+        return ['ok' => true, 'table' => $tableName, 'id' => $id, $name => $status, 'change_id' => $changeId];
     }
 
     /**
@@ -434,66 +426,125 @@ final class DataTools
     }
 
     /**
-     * @param array<mixed> $args
-     * @return array<string, mixed>
+     * @return array<string, mixed>|null
      */
-    private function getHistory(array $args): array
+    private function state(string $tableName, int $id): ?array
     {
-        $table = $this->historyTable($args);
-        $id = $this->tools->int($args, 'id');
+        $sql = rex_sql::factory();
 
-        $snapshots = [];
-        foreach ($this->snapshots($table->getTableName(), $id) as $row) {
-            $snapshots[] = ['snapshot_id' => $row['id'], 'after' => $row['action'], 'user' => $row['user'], 'date' => $row['timestamp']];
-        }
-
-        return [
-            'table' => $table->getTableName(),
-            'id' => $id,
-            'note' => 'Jeder Eintrag ist der Stand nach der unter „after“ genannten Änderung; der neueste entspricht dem jetzigen Stand.',
-            'snapshots' => $snapshots,
-        ];
+        return $sql->getArray('SELECT * FROM ' . $sql->escapeIdentifier($tableName) . ' WHERE id = ?', [$id])[0] ?? null;
     }
 
     /**
-     * @param array<mixed> $args
-     * @return array<string, mixed>
+     * Felder, die sich zwischen zwei Ständen unterscheiden, ohne die automatisch gesetzten.
+     *
+     * @param array<string, mixed> $before
+     * @param array<string, mixed> $after
+     * @return list<string>
      */
-    private function restore(array $args): array
+    private function changedFields(rex_yform_manager_table $table, array $before, array $after): array
     {
-        $this->tools->requireUser();
-        $table = $this->historyTable($args);
-        $tableName = $table->getTableName();
-        $id = $this->tools->int($args, 'id');
-        $snapshotId = $this->tools->int($args, 'snapshot_id');
-
-        $dataset = rex_yform_manager_dataset::get($id, $tableName);
-        if (!$dataset) {
-            throw new ToolException('Den Datensatz ' . $id . ' gibt es in ' . $tableName . ' nicht.');
-        }
-        if (!in_array($snapshotId, array_map('intval', array_column($this->snapshots($tableName, $id), 'id')), true)) {
-            throw new ToolException('Der Stand ' . $snapshotId . ' gehört nicht zu diesem Datensatz.');
-        }
-
-        $defaults = $this->tables()[$tableName];
-        $values = [];
-        foreach (rex_sql::factory()->getArray('SELECT field, value FROM ' . rex::getTable('yform_history_field') . ' WHERE history_id = ?', [$snapshotId]) as $row) {
-            $values[$row['field']] = $row['value'];
-        }
+        $names = [];
         foreach ($this->fields($table) as $field) {
             $name = $field->getName();
-            if (isset($values[$name]) && !array_key_exists($name, $defaults) && !in_array($field->getTypeName(), self::AUTO_TYPES, true)) {
-                $dataset->setValue($name, $values[$name]);
+            if (!in_array($field->getTypeName(), self::AUTO_TYPES, true) && !History::same($before[$name] ?? null, $after[$name] ?? null)) {
+                $names[] = $name;
             }
+        }
+
+        return $names;
+    }
+
+    /**
+     * @param array<string, mixed> $entry Eintrag aus dem Verlauf
+     * @return array<string, mixed>
+     */
+    public function describe(array $entry): array
+    {
+        $table = rex_yform_manager_table::get($entry['object_table']);
+        $before = $entry['state_before'];
+        $after = $entry['state_after'];
+        if (null === $before || null === $after) {
+            $created = 'undo_change' === $entry['tool'] ? 'gelöschter Datensatz zurückgeholt' : 'Datensatz angelegt';
+
+            return [
+                'change' => null === $before ? $created : 'Datensatz gelöscht',
+                'values' => array_map(Tools::shorten(...), $this->row($table, $before ?? $after)),
+            ];
+        }
+
+        $fields = [];
+        foreach ($this->changedFields($table, $before, $after) as $name) {
+            $fields[$name] = ['before' => Tools::shorten($before[$name] ?? null), 'after' => Tools::shorten($after[$name] ?? null)];
+        }
+
+        return ['fields' => $fields];
+    }
+
+    /**
+     * @param array<string, mixed> $entry Eintrag aus dem Verlauf
+     * @return array<string, mixed>
+     */
+    public function undo(array $entry, bool $force): array
+    {
+        $table = $this->table(['table' => $entry['object_table']]);
+        $tableName = $table->getTableName();
+        $defaults = $this->tables()[$tableName];
+        $id = $entry['object_id'];
+        $before = $entry['state_before'];
+        $after = $entry['state_after'];
+        $current = $this->state($tableName, $id);
+
+        if (null === $after) {
+            if (null !== $current) {
+                throw new ToolException('Den Datensatz ' . $id . ' gibt es schon (wieder).');
+            }
+
+            $dataset = rex_yform_manager_dataset::create($tableName);
+            foreach (array_merge($before, array_intersect_key($defaults, $before)) as $name => $value) {
+                $dataset->setValue($name, $value);
+            }
+        } else {
+            if (null === $current) {
+                throw new ToolException('Den Datensatz ' . $id . ' gibt es nicht mehr. Wurde er über diesen Server gelöscht, zuerst das Löschen zurücknehmen.');
+            }
+
+            $dataset = rex_yform_manager_dataset::get($id, $tableName);
+            $conflicts = [];
+            $open = false;
+            foreach ($this->changedFields($table, $before, $after) as $name) {
+                if (isset($defaults[$name]) && !$this->statusSwitchable()) {
+                    throw new ToolException('Die Sichtbarkeit zu schalten ist hier nicht freigegeben.');
+                }
+                if (!History::same($current[$name] ?? null, $before[$name] ?? null)) {
+                    $open = true;
+                }
+                if (!History::same($current[$name] ?? null, $after[$name] ?? null)) {
+                    $conflicts[] = $name;
+                }
+                $dataset->setValue($name, $before[$name] ?? null);
+            }
+            if (!$open) {
+                throw new ToolException('Diese Änderung ist bereits zurückgenommen.');
+            }
+            History::requireNoConflict($conflicts, $force);
         }
 
         if (!$dataset->save()) {
             throw new ToolException('Nicht gespeichert: ' . implode(' / ', array_map('strip_tags', $dataset->getMessages())));
         }
 
-        $this->tools->log('restore_dataset', ['table' => $tableName, 'id' => $id, 'snapshot' => $snapshotId]);
+        $result = [
+            'ok' => true,
+            'table' => $tableName,
+            'id' => $id,
+            'change_id' => History::record('undo_change', $tableName, $id, 0, $current, $this->state($tableName, $id)),
+        ];
+        if (null === $after && [] !== $defaults) {
+            $result['note'] = 'Der Datensatz ist wieder da, aber nicht sichtbar.';
+        }
 
-        return ['ok' => true, 'table' => $tableName, 'id' => $id];
+        return $result;
     }
 
     /**
@@ -503,7 +554,7 @@ final class DataTools
     private function delete(array $args): array
     {
         $this->tools->requireUser();
-        $table = $this->historyTable($args);
+        $table = $this->table($args);
         $tableName = $table->getTableName();
         $id = $this->tools->int($args, 'id');
 
@@ -512,55 +563,19 @@ final class DataTools
             throw new ToolException('Den Datensatz ' . $id . ' gibt es in ' . $tableName . ' nicht.');
         }
 
-        // ältester Verlaufseintrag: angelegt vom Benutzer dieses Servers?
-        $snapshots = $this->snapshots($tableName, $id);
-        $first = [] === $snapshots ? null : $snapshots[array_key_last($snapshots)];
-        if (null === $first || rex_yform_manager_dataset::ACTION_CREATE !== $first['action'] || $first['user'] !== rex::requireUser()->getLogin()) {
+        if (!History::has('create_dataset', $tableName, $id)) {
             throw new ToolException('Dieser Datensatz wurde nicht über diesen Server angelegt und lässt sich hier nicht löschen.');
         }
 
+        $before = $this->state($tableName, $id);
         if (!$dataset->delete()) {
             throw new ToolException('Der Datensatz ließ sich nicht löschen.');
         }
 
+        $changeId = History::record('delete_dataset', $tableName, $id, 0, $before, null);
         $this->tools->log('delete_dataset', ['table' => $tableName, 'id' => $id]);
 
-        return ['ok' => true, 'table' => $tableName, 'id' => $id, 'deleted' => true];
-    }
-
-    /**
-     * @param array<mixed> $args
-     */
-    private function historyTable(array $args): rex_yform_manager_table
-    {
-        $table = $this->table($args);
-        if (!$table->hasHistory()) {
-            throw new ToolException('Für ' . $table->getTableName() . ' gibt es keinen Verlauf.');
-        }
-
-        return $table;
-    }
-
-    /**
-     * @return list<array<string, mixed>>
-     */
-    private function snapshots(string $tableName, int $id): array
-    {
-        return rex_sql::factory()->getArray(
-            'SELECT id, action, user, timestamp FROM ' . rex::getTable('yform_history') . ' WHERE table_name = ? AND dataset_id = ? ORDER BY id DESC',
-            [$tableName, $id],
-        );
-    }
-
-    /**
-     * YForm sichert den Stand nach dem Speichern. Hat ein Datensatz noch keinen Eintrag,
-     * wird der Ausgangsstand vorab gesichert, sonst ließe sich die erste Änderung nicht zurücknehmen.
-     */
-    private function baseline(rex_yform_manager_table $table, rex_yform_manager_dataset $dataset): void
-    {
-        if ($table->hasHistory() && [] === $this->snapshots($table->getTableName(), $dataset->getId())) {
-            $dataset->makeSnapshot(rex_yform_manager_dataset::ACTION_UPDATE);
-        }
+        return ['ok' => true, 'table' => $tableName, 'id' => $id, 'deleted' => true, 'change_id' => $changeId];
     }
 
     private function nextPrio(string $tableName, rex_yform_manager_field $field): int

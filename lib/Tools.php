@@ -8,7 +8,6 @@ use rex_api_exception;
 use rex_article;
 use rex_article_cache;
 use rex_article_service;
-use rex_article_slice_history;
 use rex_be_controller;
 use rex_category;
 use rex_category_service;
@@ -20,8 +19,8 @@ use rex_extension_point_art_content_updated;
 use rex_log_file;
 use rex_media;
 use rex_path;
-use rex_plugin;
 use rex_sql;
+use rex_sql_util;
 use rex_template;
 use rex_user;
 use rex_yrewrite;
@@ -58,7 +57,7 @@ final class Tools
                 ? '- Neue Seiten sind offline. Online oder offline stellst du eine Seite nur, wenn die Person es für genau diese Seite ausdrücklich verlangt. Schlage es nicht vor und tu es nie nebenbei. Der Status gilt pro Sprache.'
                 : '- Neue Seiten sind offline. Online stellen ist nicht deine Aufgabe, das macht die Entwicklung nach Prüfung.',
             '- Nenne nach jeder Änderung den Vorschau-Link der Seite.',
-            '- Änderungen lassen sich zurücknehmen: Für Seiten und für Datentabellen mit Verlauf gibt es Werkzeuge, die frühere Stände zeigen und wiederherstellen.',
+            '- Jede Änderung, die du machst, wird mit dem Stand davor gespeichert und lässt sich mit undo_change zurücknehmen, auch das Löschen. list_changes zeigt deine bisherigen Änderungen, auch aus früheren Gesprächen. Änderungen, die jemand im Backend gemacht hat, stehen dort nicht.',
             '- Sprich mit der Person ohne Technik: keine IDs und Feldnamen, außer sie fragt danach.',
         ];
 
@@ -95,18 +94,18 @@ final class Tools
             ], ['article_id', 'online'], false);
         }
 
-        $history = [];
-        if (rex_plugin::get('structure', 'history')->isAvailable()) {
-            $history[] = $this->definition('get_article_history', 'Gespeicherte frühere Stände einer Seite in einer Sprache, neuester zuerst. Jeder Eintrag ist der Stand der ganzen Seite unmittelbar VOR einer Änderung. Um die letzte Änderung zurückzunehmen, den neuesten Eintrag wiederherstellen.', [
+        $history = [
+            $this->definition('list_changes', 'Bisherige Änderungen über diesen Server, neueste zuerst (höchstens 30), mit dem Inhalt davor und danach. Ohne Angaben alle, sonst nur die einer Seite (article_id) oder eines Datensatzes (table und id). Lange Texte sind gekürzt.', [
                 'article_id' => ['type' => 'integer'],
-                'clang_id' => $clang,
-            ], ['article_id'], true);
-            $history[] = $this->definition('restore_article', 'Setzt alle Blöcke einer Seite in einer Sprache auf einen früheren Stand aus get_article_history zurück. Der jetzige Stand wird vorher selbst als Eintrag gesichert. Die Blöcke bekommen dabei neue IDs – danach get_article neu lesen.', [
-                'article_id' => ['type' => 'integer'],
-                'clang_id' => $clang,
-                'date' => ['type' => 'string', 'description' => 'Zeitpunkt des Eintrags, genau wie von get_article_history geliefert.'],
-            ], ['article_id', 'date'], false);
-        }
+                'clang_id' => ['type' => 'integer', 'description' => 'Nur zusammen mit article_id. Ohne Angabe alle Sprachen.'],
+                'table' => ['type' => 'string'],
+                'id' => ['type' => 'integer', 'description' => 'Datensatz-ID, nur zusammen mit table.'],
+            ], [], true),
+            $this->definition('undo_change', 'Nimmt eine einzelne Änderung aus list_changes zurück und lässt alles andere unberührt. Gelöschte Seiten und Datensätze kommen mit derselben ID zurück, aber nicht sichtbar. Mehrere Änderungen nacheinander zurücknehmen, die neueste zuerst. Das Zurücknehmen ist selbst eine Änderung und lässt sich ebenso zurücknehmen. Angelegtes entfernen delete_article und delete_dataset.', [
+                'change_id' => ['type' => 'integer'],
+                'force' => ['type' => 'boolean', 'description' => 'Auch zurücknehmen, wenn an derselben Stelle inzwischen weitergearbeitet wurde. Nur nach ausdrücklicher Zustimmung der Person.'],
+            ], ['change_id'], false),
+        ];
 
         return array_merge([
             $this->definition('get_structure', 'Seitenbaum der Website: Sprachen, Kategorien und Artikel mit ID, Name, Online-Status und Adresse.', [
@@ -143,7 +142,7 @@ final class Tools
                 'category_id' => ['type' => 'integer', 'description' => 'ID der Kategorie, 0 = oberste Ebene.'],
                 'name' => ['type' => 'string'],
             ], ['category_id', 'name'], false),
-            $this->definition('delete_article', 'Löscht eine Seite samt Blöcken in allen Sprachen, endgültig und ohne Verlauf. Geht nur bei Seiten, die über diesen Server angelegt wurden; alle anderen lassen sich hier nicht löschen.', [
+            $this->definition('delete_article', 'Löscht eine Seite samt Blöcken in allen Sprachen. Geht nur bei Seiten, die über diesen Server angelegt wurden; alle anderen lassen sich hier nicht löschen.', [
                 'article_id' => ['type' => 'integer'],
             ], ['article_id'], false),
         ], $history, $status, [] === $data->tables() ? [] : $data->definitions());
@@ -166,8 +165,8 @@ final class Tools
             'create_article' => $this->createArticle($args),
             'delete_article' => $this->deleteArticle($args),
             'set_article_status' => $this->setArticleStatus($args),
-            'get_article_history' => $this->getArticleHistory($args),
-            'restore_article' => $this->restoreArticle($args),
+            'list_changes' => $this->listChanges($args),
+            'undo_change' => $this->undoChange($args),
             default => (new DataTools($this->addon, $this))->call($name, $args),
         };
     }
@@ -391,6 +390,20 @@ final class Tools
         $this->module($slice['module_id']);
         $values = $this->values($args);
 
+        $before = $this->state($article->getId(), $article->getClangId());
+        $this->writeSlice($slice, $article, $values);
+        $changeId = $this->record('update_slice', $article, $before);
+        $this->log('update_slice', ['slice' => $slice['id'], 'article' => $article->getId(), 'clang' => $article->getClangId(), 'fields' => array_keys($values)]);
+
+        return ['ok' => true, 'slice_id' => $slice['id'], 'change_id' => $changeId, 'preview_url' => $this->previewUrl($article)];
+    }
+
+    /**
+     * @param array<string, mixed> $slice
+     * @param array<string, string|int|null> $values
+     */
+    private function writeSlice(array $slice, rex_article $article, array $values): void
+    {
         $sql = rex_sql::factory();
         $sql->setTable(rex::getTable('article_slice'));
         $sql->setWhere(['id' => $slice['id']]);
@@ -423,9 +436,6 @@ final class Tools
         rex_extension::registerPoint(new rex_extension_point_art_content_updated($article, 'slice_updated', ''));
 
         $this->touchArticle($article);
-        $this->log('update_slice', ['slice' => $slice['id'], 'article' => $article->getId(), 'clang' => $article->getClangId(), 'fields' => array_keys($values)]);
-
-        return ['ok' => true, 'slice_id' => $slice['id'], 'preview_url' => $this->previewUrl($article)];
     }
 
     /**
@@ -453,6 +463,7 @@ final class Tools
             }
         }
 
+        $state = $this->state($article->getId(), $article->getClangId());
         rex_extension::registerPoint(new rex_extension_point('SLICE_ADD', '', [
             'article_id' => $article->getId(),
             'clang_id' => $article->getClangId(),
@@ -468,9 +479,10 @@ final class Tools
         $sliceId = $row[0]['id'] ?? null;
 
         $this->touchArticle($article);
+        $changeId = $this->record('add_slice', $article, $state);
         $this->log('add_slice', ['slice' => $sliceId, 'article' => $article->getId(), 'clang' => $article->getClangId(), 'module' => $module['name']]);
 
-        return ['ok' => true, 'slice_id' => $sliceId, 'preview_url' => $this->previewUrl($article)];
+        return ['ok' => true, 'slice_id' => $sliceId, 'change_id' => $changeId, 'preview_url' => $this->previewUrl($article)];
     }
 
     /**
@@ -487,6 +499,7 @@ final class Tools
             throw new ToolException('direction muss „up“ oder „down“ sein.');
         }
 
+        $before = $this->state($article->getId(), $article->getClangId());
         try {
             rex_content_service::moveSlice($slice['id'], $slice['clang_id'], 'move' . $direction);
         } catch (rex_api_exception $e) {
@@ -494,9 +507,10 @@ final class Tools
         }
 
         $this->touchArticle($article);
+        $changeId = $this->record('move_slice', $article, $before);
         $this->log('move_slice', ['slice' => $slice['id'], 'article' => $article->getId(), 'clang' => $article->getClangId(), 'direction' => $direction]);
 
-        return ['ok' => true, 'preview_url' => $this->previewUrl($article)];
+        return ['ok' => true, 'change_id' => $changeId, 'preview_url' => $this->previewUrl($article)];
     }
 
     /**
@@ -514,12 +528,14 @@ final class Tools
             throw new ToolException('Blöcke lassen sich nur auf Offline-Seiten löschen. Diese Seite ist online.');
         }
 
+        $before = $this->state($article->getId(), $article->getClangId());
         rex_content_service::deleteSlice($slice['id']);
 
         $this->touchArticle($article);
+        $changeId = $this->record('delete_slice', $article, $before);
         $this->log('delete_slice', ['slice' => $slice['id'], 'article' => $article->getId(), 'clang' => $article->getClangId()]);
 
-        return ['ok' => true, 'preview_url' => $this->previewUrl($article)];
+        return ['ok' => true, 'change_id' => $changeId, 'preview_url' => $this->previewUrl($article)];
     }
 
     /**
@@ -555,6 +571,7 @@ final class Tools
         }
 
         $article = $this->article($newId, rex_clang::getStartId());
+        History::record('create_article', rex::getTable('article'), $article->getId(), 0, null, $this->state($article->getId(), 0));
         $this->log('create_article', ['article' => $article->getId(), 'category' => $categoryId, 'name' => $name]);
 
         return [
@@ -585,6 +602,7 @@ final class Tools
             }
         }
 
+        $before = $this->state($article->getId(), 0);
         try {
             rex_article_service::deleteArticle($article->getId());
         } catch (rex_api_exception $e) {
@@ -596,9 +614,10 @@ final class Tools
             rex_yrewrite::generatePathFile([]);
         }
 
+        $changeId = History::record('delete_article', rex::getTable('article'), $article->getId(), 0, $before, null);
         $this->log('delete_article', ['article' => $article->getId(), 'name' => $article->getName()]);
 
-        return ['ok' => true, 'article_id' => $article->getId(), 'deleted' => true];
+        return ['ok' => true, 'article_id' => $article->getId(), 'deleted' => true, 'change_id' => $changeId];
     }
 
     /**
@@ -618,6 +637,16 @@ final class Tools
         }
         $status = $args['online'] ? 1 : 0;
 
+        $before = $this->state($article->getId(), $article->getClangId());
+        $this->writeStatus($article, $status);
+        $changeId = $this->record('set_article_status', $article, $before);
+        $this->log('set_article_status', ['article' => $article->getId(), 'clang' => $article->getClangId(), 'from' => $article->isOnline() ? 1 : 0, 'to' => $status]);
+
+        return ['ok' => true, 'article_id' => $article->getId(), 'clang_id' => $article->getClangId(), 'online' => 1 === $status, 'change_id' => $changeId, 'url' => $this->url($article)];
+    }
+
+    private function writeStatus(rex_article $article, int $status): void
+    {
         try {
             if ($article->isStartArticle()) {
                 rex_category_service::categoryStatus($article->getId(), $article->getClangId(), $status);
@@ -632,60 +661,430 @@ final class Tools
             // yrewrite erneuert seine Pfade bei Statuswechseln nur im Backend
             rex_yrewrite::generatePathFile([]);
         }
-
-        $this->log('set_article_status', ['article' => $article->getId(), 'clang' => $article->getClangId(), 'from' => $article->isOnline() ? 1 : 0, 'to' => $status]);
-
-        return ['ok' => true, 'article_id' => $article->getId(), 'clang_id' => $article->getClangId(), 'online' => 1 === $status, 'url' => $this->url($article)];
     }
 
+    // ----- Verlauf
+
     /**
-     * @param array<mixed> $args
+     * Stand einer Seite, wie ihn der Verlauf speichert.
+     *
+     * @param int $clangId 0 = alle Sprachen
      * @return array<string, mixed>
      */
-    private function getArticleHistory(array $args): array
+    private function state(int $articleId, int $clangId): array
     {
-        $this->requireHistory();
-        $article = $this->article($this->int($args, 'article_id'), $this->clang($args));
-
-        $snapshots = [];
-        foreach (rex_article_slice_history::getSnapshots($article->getId(), $article->getClangId()) as $row) {
-            $snapshots[] = ['date' => $row['history_date'], 'before' => $row['history_type'], 'user' => $row['history_user']];
+        $articleWhere = 'id = ?';
+        $sliceWhere = 'article_id = ?';
+        $params = [$articleId];
+        if (0 !== $clangId) {
+            $articleWhere .= ' AND clang_id = ?';
+            $sliceWhere .= ' AND clang_id = ? AND revision = 0';
+            $params[] = $clangId;
         }
 
         return [
-            'article_id' => $article->getId(),
-            'clang_id' => $article->getClangId(),
-            'note' => 'Jeder Eintrag ist der Stand vor der unter „before“ genannten Änderung. Ein Stand ohne Blöcke (leere Seite) wird nicht gespeichert.',
-            'snapshots' => $snapshots,
+            'articles' => rex_sql::factory()->getArray('SELECT * FROM ' . rex::getTable('article') . ' WHERE ' . $articleWhere . ' ORDER BY clang_id', $params),
+            'slices' => rex_sql::factory()->getArray('SELECT * FROM ' . rex::getTable('article_slice') . ' WHERE ' . $sliceWhere . ' ORDER BY clang_id, ctype_id, priority', $params),
         ];
     }
 
     /**
+     * @param array<string, mixed> $before
+     */
+    private function record(string $tool, rex_article $article, array $before): int
+    {
+        return History::record($tool, rex::getTable('article'), $article->getId(), $article->getClangId(), $before, $this->state($article->getId(), $article->getClangId()));
+    }
+
+    /**
+     * @param array<mixed> $args
+     * @return list<array<string, mixed>>
+     */
+    private function listChanges(array $args): array
+    {
+        $articleTable = rex::getTable('article');
+        $data = new DataTools($this->addon, $this);
+
+        if (isset($args['article_id'])) {
+            $entries = History::find($articleTable, $this->int($args, 'article_id'), isset($args['clang_id']) ? $this->clang($args) : null, 30);
+        } elseif (isset($args['table'])) {
+            $table = is_string($args['table']) ? $args['table'] : '';
+            if (!isset($data->tables()[$table])) {
+                throw new ToolException('Die Tabelle gibt es nicht oder sie ist hier nicht freigegeben.');
+            }
+            $entries = History::find($table, isset($args['id']) ? $this->int($args, 'id') : null, null, 30);
+        } else {
+            $entries = History::find(null, null, null, 30);
+        }
+
+        $list = [];
+        foreach ($entries as $entry) {
+            $item = ['change_id' => $entry['id'], 'date' => $entry['createdate'], 'tool' => $entry['tool']];
+            if ($articleTable === $entry['object_table']) {
+                $state = $entry['state_after'] ?? $entry['state_before'];
+                $item['article_id'] = $entry['object_id'];
+                $item['article'] = $state['articles'][0]['name'] ?? null;
+                if (0 != $entry['clang_id']) {
+                    $item['clang_id'] = $entry['clang_id'];
+                }
+                $item += $this->describe($entry);
+            } elseif (isset($data->tables()[$entry['object_table']])) {
+                $item['table'] = $entry['object_table'];
+                $item['id'] = $entry['object_id'];
+                $item += $data->describe($entry);
+            } else {
+                continue;
+            }
+            $list[] = $item;
+        }
+
+        return $list;
+    }
+
+    /**
+     * @param array<string, mixed> $entry Eintrag aus dem Verlauf
+     * @return array<string, mixed>
+     */
+    private function describe(array $entry): array
+    {
+        $before = $entry['state_before'];
+        $after = $entry['state_after'];
+        if (null === $before) {
+            return ['change' => 'undo_change' === $entry['tool'] ? 'gelöschte Seite zurückgeholt' : 'Seite angelegt'];
+        }
+        if (null === $after) {
+            return ['change' => 'Seite gelöscht'];
+        }
+
+        $result = [];
+        if (!History::same($before['articles'][0]['status'], $after['articles'][0]['status'])) {
+            $result['online'] = ['before' => 1 == $before['articles'][0]['status'], 'after' => 1 == $after['articles'][0]['status']];
+        }
+
+        $old = array_column($before['slices'], null, 'id');
+        $new = array_column($after['slices'], null, 'id');
+        $moved = [];
+        foreach ($old + $new as $id => $row) {
+            if ($this->isBlocked($row['module_id'])) {
+                continue;
+            }
+            if (!isset($old[$id])) {
+                $result['added_slices'][] = ['slice_id' => $id, 'values' => array_map(self::shorten(...), $this->sliceValues($row))];
+            } elseif (!isset($new[$id])) {
+                $result['deleted_slices'][] = ['slice_id' => $id, 'values' => array_map(self::shorten(...), $this->sliceValues($row))];
+            } else {
+                $fields = [];
+                foreach ($this->changedFields($old[$id], $new[$id]) as $field) {
+                    $fields[$field] = ['before' => self::shorten($old[$id][$field]), 'after' => self::shorten($new[$id][$field])];
+                }
+                if ([] !== $fields) {
+                    $result['changed_slices'][] = ['slice_id' => $id, 'fields' => $fields];
+                }
+                if ($old[$id]['priority'] != $new[$id]['priority']) {
+                    $moved[] = $id;
+                }
+            }
+        }
+        if ([] !== $moved && !isset($result['added_slices']) && !isset($result['deleted_slices'])) {
+            $result['moved_slices'] = $moved;
+        }
+
+        return $result;
+    }
+
+    public static function shorten(mixed $value): string
+    {
+        $value = strval($value ?? '');
+
+        return mb_strlen($value) > 200 ? mb_substr($value, 0, 200) . ' …' : $value;
+    }
+
+    /**
+     * Inhaltsfelder, in denen sich zwei Stände eines Blocks unterscheiden.
+     *
+     * @param array<string, mixed> $a
+     * @param array<string, mixed> $b
+     * @return list<string>
+     */
+    private function changedFields(array $a, array $b): array
+    {
+        $fields = [];
+        foreach (self::FIELDS as $prefix => $count) {
+            for ($i = 1; $i <= $count; ++$i) {
+                if (!History::same($a[$prefix . $i] ?? null, $b[$prefix . $i] ?? null)) {
+                    $fields[] = $prefix . $i;
+                }
+            }
+        }
+
+        return $fields;
+    }
+
+    /**
      * @param array<mixed> $args
      * @return array<string, mixed>
      */
-    private function restoreArticle(array $args): array
+    private function undoChange(array $args): array
     {
-        $this->requireHistory();
         $this->requireUser();
-        $article = $this->writableArticle($this->int($args, 'article_id'), $this->clang($args));
-        $date = is_string($args['date'] ?? null) ? $args['date'] : '';
+        $entry = History::get($this->int($args, 'change_id'));
+        if (null === $entry) {
+            throw new ToolException('Diese Änderung gibt es nicht.');
+        }
+        if (null === $entry['state_before']) {
+            throw new ToolException('Hier wurde etwas angelegt. Zum Entfernen delete_article oder delete_dataset verwenden.');
+        }
+        $force = true === ($args['force'] ?? false);
 
-        if (!rex_article_slice_history::restoreSnapshot($date, $article->getId(), $article->getClangId())) {
-            throw new ToolException('Zu diesem Zeitpunkt gibt es für die Seite keinen gespeicherten Stand.');
+        if (rex::getTable('article') !== $entry['object_table']) {
+            $result = (new DataTools($this->addon, $this))->undo($entry, $force);
+        } elseif (null === $entry['state_after']) {
+            $result = $this->undoDeleteArticle($entry);
+        } else {
+            $result = $this->undoArticleChange($entry, $force);
+        }
+
+        $this->log('undo_change', ['change' => $entry['id'], 'tool' => $entry['tool'], 'table' => $entry['object_table'], 'id' => $entry['object_id']]);
+
+        return $result;
+    }
+
+    /**
+     * @param array<string, mixed> $entry
+     * @return array<string, mixed>
+     */
+    private function undoArticleChange(array $entry, bool $force): array
+    {
+        $article = $this->article($entry['object_id'], $entry['clang_id']);
+        $state = $this->state($article->getId(), $article->getClangId());
+        $before = array_column($entry['state_before']['slices'], null, 'id');
+        $after = array_column($entry['state_after']['slices'], null, 'id');
+        $current = array_column($state['slices'], null, 'id');
+        $conflicts = [];
+
+        $status = null;
+        $oldStatus = $entry['state_before']['articles'][0]['status'];
+        $newStatus = $entry['state_after']['articles'][0]['status'];
+        if (!History::same($oldStatus, $newStatus)) {
+            if (!(new DataTools($this->addon, $this))->statusSwitchable()) {
+                throw new ToolException('Online und offline schalten ist hier nicht freigegeben.');
+            }
+            if (!History::same($state['articles'][0]['status'], $newStatus)) {
+                $conflicts[] = 'Online-Status';
+            }
+            $status = intval($oldStatus);
+        }
+
+        $remove = [];
+        $insert = [];
+        $update = [];
+        foreach ($before + $after as $id => $row) {
+            if (!isset($before[$id])) {
+                if (isset($current[$id])) {
+                    $remove[] = $id;
+                    if ([] !== $this->changedFields($after[$id], $current[$id])) {
+                        $conflicts[] = 'Block ' . $id;
+                    }
+                }
+            } elseif (!isset($after[$id])) {
+                if (!isset($current[$id])) {
+                    $insert[] = $row;
+                }
+            } else {
+                $fields = $this->changedFields($before[$id], $after[$id]);
+                if ([] !== $fields && !isset($current[$id])) {
+                    throw new ToolException('Den geänderten Block ' . $id . ' gibt es nicht mehr. Wurde er über diesen Server gelöscht, zuerst das Löschen zurücknehmen.');
+                }
+                foreach ($fields as $field) {
+                    if (!History::same($current[$id][$field], $after[$id][$field])) {
+                        $conflicts[] = 'Block ' . $id . ' ' . $field;
+                    }
+                    $update[$id][$field] = $before[$id][$field];
+                }
+            }
+        }
+
+        // Reihenfolge nur, wenn verschoben wurde; beim Anlegen und Löschen verschieben sich die Positionen von selbst
+        $order = [];
+        if ([] === array_diff_key($before, $after) && [] === array_diff_key($after, $before)) {
+            $positions = static fn (array $slices) => array_map(static fn (array $slice) => intval($slice['priority']), $slices);
+            if ($positions($before) != $positions($after)) {
+                $order = array_intersect_key($positions($before), $current);
+                if ($positions($current) != $positions($after)) {
+                    $conflicts[] = 'Reihenfolge der Blöcke';
+                }
+            }
+        }
+
+        if (null === $status && [] === $remove && [] === $insert && [] === $update && [] === $order) {
+            throw new ToolException('Diese Änderung ist bereits zurückgenommen.');
+        }
+        if ([] !== $remove || [] !== $insert || [] !== $update || [] !== $order) {
+            $this->writableArticle($article->getId(), $article->getClangId());
+        }
+        foreach ([...$insert, ...array_intersect_key($current, $update + array_flip($remove))] as $row) {
+            $this->module($row['module_id']);
+        }
+        History::requireNoConflict($conflicts, $force);
+
+        foreach ($remove as $id) {
+            rex_content_service::deleteSlice($id);
+        }
+        foreach ($insert as $row) {
+            rex_extension::registerPoint(new rex_extension_point('SLICE_ADD', '', [
+                'article_id' => $article->getId(),
+                'clang_id' => $article->getClangId(),
+                'slice_revision' => 0,
+            ]));
+            $data = ['id' => $row['id'], 'priority' => $row['priority'], 'status' => $row['status']];
+            foreach (self::FIELDS as $prefix => $count) {
+                for ($i = 1; $i <= $count; ++$i) {
+                    $data[$prefix . $i] = $row[$prefix . $i];
+                }
+            }
+            rex_content_service::addSlice($article->getId(), $article->getClangId(), $row['ctype_id'], $row['module_id'], $data);
+        }
+        foreach ($update as $id => $values) {
+            $this->writeSlice($current[$id], $article, $values);
+        }
+        if ([] !== $order) {
+            $this->writeOrder($article, $order, $current);
+        }
+        if (null !== $status) {
+            $this->writeStatus($article, $status);
         }
 
         $this->touchArticle($article);
-        $this->log('restore_article', ['article' => $article->getId(), 'clang' => $article->getClangId(), 'date' => $date]);
 
-        return ['ok' => true, 'note' => 'Die Blöcke haben neue IDs.', 'preview_url' => $this->previewUrl($article)];
+        return [
+            'ok' => true,
+            'article_id' => $article->getId(),
+            'clang_id' => $article->getClangId(),
+            'change_id' => $this->record('undo_change', $article, $state),
+            'preview_url' => $this->previewUrl($article),
+        ];
     }
 
-    private function requireHistory(): void
+    /**
+     * @param array<int, int> $order Position je Block-ID
+     * @param array<int, array<string, mixed>> $slices
+     */
+    private function writeOrder(rex_article $article, array $order, array $slices): void
     {
-        if (!rex_plugin::get('structure', 'history')->isAvailable()) {
-            throw new ToolException('Auf dieser Website gibt es keinen Verlauf für Seiten.');
+        $id = array_key_first($order);
+        rex_extension::registerPoint(new rex_extension_point('SLICE_MOVE', '', [
+            'direction' => '',
+            'slice_id' => $id,
+            'article_id' => $article->getId(),
+            'clang_id' => $article->getClangId(),
+            'slice_revision' => 0,
+        ]));
+
+        foreach ($order as $id => $priority) {
+            $sql = rex_sql::factory();
+            $sql->setTable(rex::getTable('article_slice'));
+            $sql->setWhere(['id' => $id]);
+            $sql->setValue('priority', $priority);
+            $sql->update();
         }
+        foreach (array_unique(array_column($slices, 'ctype_id')) as $ctypeId) {
+            rex_sql_util::organizePriorities(
+                rex::getTable('article_slice'),
+                'priority',
+                'article_id=' . $article->getId() . ' AND clang_id=' . $article->getClangId() . ' AND ctype_id=' . intval($ctypeId) . ' AND revision=0',
+                'priority, id',
+            );
+        }
+
+        rex_extension::registerPoint(new rex_extension_point_art_content_updated($article, 'slice_moved', ''));
+    }
+
+    /**
+     * Holt eine gelöschte Seite mit ihren ursprünglichen IDs zurück, immer offline.
+     *
+     * @param array<string, mixed> $entry
+     * @return array<string, mixed>
+     */
+    private function undoDeleteArticle(array $entry): array
+    {
+        $articleId = $entry['object_id'];
+        if ([] !== $this->state($articleId, 0)['articles']) {
+            throw new ToolException('Die Seite ' . $articleId . ' gibt es schon (wieder).');
+        }
+
+        $path = '|';
+        $parentId = $entry['state_before']['articles'][0]['parent_id'];
+        if (0 != $parentId) {
+            $parent = rex_category::get($parentId);
+            if (!$parent) {
+                throw new ToolException('Die Kategorie, in der die Seite lag, gibt es nicht mehr.');
+            }
+            $path = $parent->getPath() . $parent->getId() . '|';
+        }
+
+        foreach ($entry['state_before']['articles'] as $row) {
+            if (!rex_clang::exists($row['clang_id'])) {
+                continue;
+            }
+            unset($row['pid']);
+            $row['path'] = $path;
+            $row['status'] = 0;
+            $this->insertRow(rex::getTable('article'), $row);
+            rex_article_service::newArtPrio($parentId, $row['clang_id'], 0, $row['priority'], $articleId);
+        }
+        foreach ($entry['state_before']['slices'] as $row) {
+            if (rex_clang::exists($row['clang_id'])) {
+                $this->insertRow(rex::getTable('article_slice'), $row);
+            }
+        }
+        rex_article_cache::delete($articleId);
+        rex_article_cache::deleteLists($parentId);
+
+        foreach ($entry['state_before']['articles'] as $row) {
+            if (rex_clang::exists($row['clang_id'])) {
+                rex_extension::registerPoint(new rex_extension_point('ART_ADDED', '', [
+                    'id' => $articleId,
+                    'clang' => $row['clang_id'],
+                    'status' => 0,
+                    'name' => $row['name'],
+                    'parent_id' => $parentId,
+                    'priority' => $row['priority'],
+                    'path' => $path,
+                    'template_id' => $row['template_id'],
+                    'data' => ['name' => $row['name'], 'category_id' => $parentId, 'priority' => $row['priority'], 'template_id' => $row['template_id']],
+                ]));
+            }
+        }
+        if (class_exists(rex_yrewrite::class)) {
+            rex_yrewrite::generatePathFile([]);
+        }
+
+        $article = $this->article($articleId, rex_clang::getStartId());
+
+        return [
+            'ok' => true,
+            'article_id' => $articleId,
+            'online' => false,
+            'note' => 'Die Seite ist mit allen Blöcken wieder da, aber offline.',
+            'change_id' => History::record('undo_change', rex::getTable('article'), $articleId, 0, null, $this->state($articleId, 0)),
+            'preview_url' => $this->previewUrl($article),
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $row
+     */
+    private function insertRow(string $table, array $row): void
+    {
+        $columns = array_column(rex_sql::showColumns($table), 'name');
+        $sql = rex_sql::factory();
+        $sql->setTable($table);
+        foreach ($row as $column => $value) {
+            if (in_array($column, $columns, true)) {
+                $sql->setValue($column, $value);
+            }
+        }
+        $sql->insert();
     }
 
     // ----- Helfer
