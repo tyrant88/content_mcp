@@ -55,7 +55,7 @@ final class Tools
             (new DataTools($this->addon, $this))->statusSwitchable()
                 ? '- Neue Seiten sind offline. Online oder offline stellst du eine Seite nur, wenn die Person es für genau diese Seite ausdrücklich verlangt. Schlage es nicht vor und tu es nie nebenbei. Der Status gilt pro Sprache.'
                 : '- Neue Seiten sind offline. Online stellen ist nicht deine Aufgabe, das macht die Entwicklung nach Prüfung.',
-            '- Nenne nach jeder Änderung den Vorschau-Link der Seite.',
+            '- Nenne nach jeder Änderung den Vorschau-Link der Seite (preview_url), vollständig und unverändert.',
             '- Jede Änderung über diesen Server wird mit dem Stand davor gespeichert und lässt sich mit undo_change zurücknehmen, auch das Löschen. list_changes zeigt die bisherigen Änderungen, auch aus früheren Gesprächen und von anderen Personen („by“ nennt den Zugang). Änderungen eines anderen Zugangs nimmst du nur zurück, wenn die Person das ausdrücklich verlangt. Änderungen, die jemand im Backend gemacht hat, stehen dort nicht.',
             '- Sprich mit der Person ohne Technik: keine IDs und Feldnamen, außer sie fragt danach.',
         ];
@@ -138,7 +138,7 @@ final class Tools
                 'slice_id' => ['type' => 'integer'],
             ], ['slice_id'], false),
             $this->definition('create_article', 'Legt eine neue, leere Seite in einer Kategorie an. Sie ist offline und existiert in allen Sprachen.', [
-                'category_id' => ['type' => 'integer', 'description' => 'ID der Kategorie, 0 = oberste Ebene.'],
+                'category_id' => ['type' => 'integer', 'description' => 'ID der Kategorie. Oberste Ebene einer Website: die category_id aus „websites“ in get_structure.'],
                 'name' => ['type' => 'string'],
             ], ['category_id', 'name'], false),
             $this->definition('delete_article', 'Löscht eine Seite samt Blöcken in allen Sprachen. Geht nur bei Seiten, die über diesen Server angelegt wurden; alle anderen lassen sich hier nicht löschen.', [
@@ -220,7 +220,8 @@ final class Tools
         return [
             'languages' => $languages,
             'clang_id' => $clangId,
-            'note' => 'Eine Kategorie ist zugleich eine Seite (ihr Startartikel) mit derselben ID.',
+            'websites' => $this->websites(),
+            'note' => 'Eine Kategorie ist zugleich eine Seite (ihr Startartikel) mit derselben ID. „websites“ nennt je Domain die Kategorie, unter der ihre Seiten liegen; die oberste Ebene der Website ist diese Kategorie (0 = ganz oben).',
             'articles' => $articles,
             'categories' => $categories,
         ];
@@ -555,6 +556,7 @@ final class Tools
         if (0 !== $categoryId && !rex_category::get($categoryId)) {
             throw new ToolException('Die Kategorie ' . $categoryId . ' gibt es nicht.');
         }
+        $this->requireReachable($categoryId);
 
         $newId = null;
         rex_extension::register('ART_ADDED', static function (rex_extension_point $ep) use (&$newId) {
@@ -642,6 +644,45 @@ final class Tools
         $this->log('set_article_status', ['article' => $article->getId(), 'clang' => $article->getClangId(), 'from' => $article->isOnline() ? 1 : 0, 'to' => $status]);
 
         return ['ok' => true, 'article_id' => $article->getId(), 'clang_id' => $article->getClangId(), 'online' => 1 === $status, 'change_id' => $changeId, 'url' => $this->url($article)];
+    }
+
+    /**
+     * Mit yrewrite ist nur aufrufbar, was unter dem Einstiegspunkt einer Domain liegt.
+     */
+    private function requireReachable(int $categoryId): void
+    {
+        $websites = $this->websites();
+        $mountIds = array_column($websites, 'category_id');
+        if ([] === $websites || in_array(0, $mountIds, true)) {
+            return;
+        }
+
+        $category = 0 === $categoryId ? null : rex_category::get($categoryId);
+        while ($category) {
+            if (in_array($category->getId(), $mountIds, true)) {
+                return;
+            }
+            $category = $category->getParent();
+        }
+
+        throw new ToolException('Dort angelegte Seiten wären nicht aufrufbar. Lege die Seite in oder unter einer dieser Kategorien an: ' . implode(', ', array_map(static fn (array $website) => $website['category_id'] . ' (' . $website['domain'] . ')', $websites)) . '.');
+    }
+
+    /**
+     * @return list<array{domain: string, category_id: int}>
+     */
+    private function websites(): array
+    {
+        $websites = [];
+        if (class_exists(rex_yrewrite::class)) {
+            foreach (rex_yrewrite::getDomains() as $name => $domain) {
+                if ('default' !== $name) {
+                    $websites[] = ['domain' => $domain->getHost(), 'category_id' => intval($domain->getMountId())];
+                }
+            }
+        }
+
+        return $websites;
     }
 
     private function writeStatus(rex_article $article, int $status): void
@@ -1297,10 +1338,23 @@ final class Tools
             return rex_yrewrite::getFullUrlByArticleId($article->getId(), $article->getClangId(), [], '&');
         }
 
-        return rtrim(rex::getServer(), '/') . '/' . ltrim(rex_getUrl($article->getId(), $article->getClangId(), [], '&'), '/');
+        return $this->baseUrl() . '/' . ltrim(rex_getUrl($article->getId(), $article->getClangId(), [], '&'), '/');
     }
 
     private function previewUrl(rex_article $article): string
+    {
+        return (new Preview($this))->url($article);
+    }
+
+    public function baseUrl(): string
+    {
+        return rtrim(rex::getServer(), '/');
+    }
+
+    /**
+     * Adresse der Seite mit dem eingestellten Vorschau-Parameter.
+     */
+    public function pageUrl(rex_article $article): string
     {
         $url = $this->url($article);
         $query = trim($this->addon->getConfig('preview_query', ''), '?& ');

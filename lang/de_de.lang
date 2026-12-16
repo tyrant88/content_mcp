@@ -25,7 +25,7 @@ mcp_server_online_edit_yes = ja
 mcp_server_blocked_modules = Gesperrte Module
 mcp_server_blocked_modules_note = Diese Module sieht der Server nicht und setzt sie nicht ein.
 mcp_server_preview_query = Parameter für Vorschau-Links
-mcp_server_preview_query_note = Wird an Vorschau-Links angehängt, z. B. preview=1
+mcp_server_preview_query_note = Wird an Vorschau-Links angehängt, z. B. preview=1. Sperrt das maintenance-Addon die Website, bekommen Vorschau-Links 24 Stunden lang automatisch Durchlass, sofern dort ein Secret eingestellt ist.
 mcp_server_log = Protokoll
 mcp_server_log_empty = Noch keine Einträge.
 mcp_server_log_time = Zeit

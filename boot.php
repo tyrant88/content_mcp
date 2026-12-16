@@ -1,6 +1,7 @@
 <?php
 
 use McpServer\Endpoint;
+use McpServer\Preview;
 use McpServer\Tools;
 use McpServer\Upload;
 
@@ -15,6 +16,9 @@ if (rex::isFrontend()) {
         $path = parse_url(rex_server('REQUEST_URI', 'string', ''), PHP_URL_PATH);
         if (is_string($path) && str_starts_with($path, Upload::PATH)) {
             (new Upload(new Tools($addon)))->handle(substr($path, strlen(Upload::PATH)));
+        }
+        if (is_string($path) && str_starts_with($path, Preview::PATH)) {
+            (new Preview(new Tools($addon)))->handle(substr($path, strlen(Preview::PATH)));
         }
     }, rex_extension::EARLY);
 }
