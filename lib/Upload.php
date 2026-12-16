@@ -3,7 +3,6 @@
 namespace McpServer;
 
 use rex;
-use rex_addon;
 use rex_api_exception;
 use rex_formatter;
 use rex_media;
@@ -29,7 +28,6 @@ final class Upload
     private const VALID_MINUTES = 30;
 
     public function __construct(
-        private readonly rex_addon $addon,
         private readonly Tools $tools,
     ) {}
 
@@ -54,8 +52,9 @@ final class Upload
     {
         $this->tools->requireUser();
 
+        $token = Token::current();
         $expires = time() + self::VALID_MINUTES * 60;
-        $url = rtrim(rex::getServer(), '/') . self::PATH . $expires . '-' . $this->signature($expires);
+        $url = rtrim(rex::getServer(), '/') . self::PATH . $token->id . '-' . $expires . '-' . $token->sign('upload|' . $expires);
 
         return [
             'url' => $url,
@@ -116,16 +115,18 @@ final class Upload
     {
         $browser = str_contains(rex_server('HTTP_ACCEPT', 'string', ''), 'text/html');
 
-        if (1 !== preg_match('/^(\d{1,12})-([0-9a-f]{64})$/', $key, $match) || !hash_equals($this->signature(intval($match[1])), $match[2])) {
+        $token = 1 === preg_match('/^(\d{1,10})-(\d{1,12})-([0-9a-f]{64})$/', $key, $match) ? Token::get(intval($match[1])) : null;
+        if (!$token || !hash_equals($token->sign('upload|' . $match[2]), $match[3])) {
             $this->respond($browser, rex_response::HTTP_FORBIDDEN, [], ['Dieser Upload-Link ist ungültig.'], false);
         }
-        if (intval($match[1]) < time()) {
+        if (intval($match[2]) < time()) {
             $this->respond($browser, rex_response::HTTP_FORBIDDEN, [], ['Dieser Upload-Link ist abgelaufen. Bitte im Chat einen neuen geben lassen.'], false);
         }
         if ('POST' !== rex_server('REQUEST_METHOD', 'string', '')) {
             $this->respond($browser, rex_response::HTTP_OK, [], [], true);
         }
 
+        $token->activate();
         $uploaded = [];
         $errors = [];
         try {
@@ -257,11 +258,6 @@ final class Upload
     private function state(int $mediaId): array
     {
         return rex_sql::factory()->getArray('SELECT * FROM ' . rex::getTable('media') . ' WHERE id = ?', [$mediaId])[0];
-    }
-
-    private function signature(int $expires): string
-    {
-        return hash_hmac('sha256', 'upload|' . $expires, $this->addon->getConfig('token'));
     }
 
     private function maxBytes(): int

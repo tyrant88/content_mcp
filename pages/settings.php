@@ -1,0 +1,42 @@
+<?php
+
+$addon = rex_addon::get('mcp_server');
+
+$form = rex_config_form::factory('mcp_server');
+
+$field = $form->addSelectField('online_edit');
+$field->setLabel($addon->i18n('online_edit'));
+$select = $field->getSelect();
+$select->addOption($addon->i18n('online_edit_no'), 0);
+$select->addOption($addon->i18n('online_edit_yes'), 1);
+
+$field = $form->addSelectField('blocked_modules');
+$field->setLabel($addon->i18n('blocked_modules'));
+$field->setNotice($addon->i18n('blocked_modules_note'));
+$select = $field->getSelect();
+$select->setMultiple();
+$select->setSize(8);
+foreach (rex_sql::factory()->getArray('SELECT id, name FROM ' . rex::getTable('module') . ' ORDER BY name') as $row) {
+    $select->addOption($row['name'], $row['id']);
+}
+
+$field = $form->addTextField('preview_query');
+$field->setLabel($addon->i18n('preview_query'));
+$field->setNotice($addon->i18n('preview_query_note'));
+
+$field = $form->addTextAreaField('yform_tables');
+$field->setLabel($addon->i18n('yform_tables'));
+$field->setNotice($addon->i18n('yform_tables_note'));
+
+$field = $form->addSelectField('status_switch');
+$field->setLabel($addon->i18n('status_switch'));
+$field->setNotice($addon->i18n('status_switch_note'));
+$select = $field->getSelect();
+$select->addOption($addon->i18n('status_switch_no'), 0);
+$select->addOption($addon->i18n('status_switch_yes'), 1);
+
+$fragment = new rex_fragment();
+$fragment->setVar('class', 'edit', false);
+$fragment->setVar('title', $addon->i18n('settings'), false);
+$fragment->setVar('body', $form->get(), false);
+echo $fragment->parse('core/page/section.php');

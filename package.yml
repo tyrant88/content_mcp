@@ -1,5 +1,5 @@
 package: mcp_server
-version: '0.7.0'
+version: '0.8.0'
 author: Laut und Schoen
 supportpage: https://lautundschoen.de
 # nach yrewrite laden: dessen PACKAGES_INCLUDED (EARLY) muss vor unserem laufen
@@ -9,6 +9,10 @@ page:
     title: 'translate:mcp_server_title'
     perm: admin
     icon: rex-icon fa-plug
+    subpages:
+        tokens: { title: 'translate:mcp_server_tokens' }
+        settings: { title: 'translate:mcp_server_settings' }
+        log: { title: 'translate:mcp_server_log' }
 
 requires:
     redaxo: '^5.17'

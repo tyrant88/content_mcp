@@ -22,7 +22,6 @@ use rex_path;
 use rex_sql;
 use rex_sql_util;
 use rex_template;
-use rex_user;
 use rex_yrewrite;
 use stdClass;
 
@@ -57,7 +56,7 @@ final class Tools
                 ? '- Neue Seiten sind offline. Online oder offline stellst du eine Seite nur, wenn die Person es für genau diese Seite ausdrücklich verlangt. Schlage es nicht vor und tu es nie nebenbei. Der Status gilt pro Sprache.'
                 : '- Neue Seiten sind offline. Online stellen ist nicht deine Aufgabe, das macht die Entwicklung nach Prüfung.',
             '- Nenne nach jeder Änderung den Vorschau-Link der Seite.',
-            '- Jede Änderung, die du machst, wird mit dem Stand davor gespeichert und lässt sich mit undo_change zurücknehmen, auch das Löschen. list_changes zeigt deine bisherigen Änderungen, auch aus früheren Gesprächen. Änderungen, die jemand im Backend gemacht hat, stehen dort nicht.',
+            '- Jede Änderung über diesen Server wird mit dem Stand davor gespeichert und lässt sich mit undo_change zurücknehmen, auch das Löschen. list_changes zeigt die bisherigen Änderungen, auch aus früheren Gesprächen und von anderen Personen („by“ nennt den Zugang). Änderungen eines anderen Zugangs nimmst du nur zurück, wenn die Person das ausdrücklich verlangt. Änderungen, die jemand im Backend gemacht hat, stehen dort nicht.',
             '- Sprich mit der Person ohne Technik: keine IDs und Feldnamen, außer sie fragt danach.',
         ];
 
@@ -145,7 +144,7 @@ final class Tools
             $this->definition('delete_article', 'Löscht eine Seite samt Blöcken in allen Sprachen. Geht nur bei Seiten, die über diesen Server angelegt wurden; alle anderen lassen sich hier nicht löschen.', [
                 'article_id' => ['type' => 'integer'],
             ], ['article_id'], false),
-        ], (new Upload($this->addon, $this))->definitions(), $history, $status, [] === $data->tables() ? [] : $data->definitions());
+        ], (new Upload($this))->definitions(), $history, $status, [] === $data->tables() ? [] : $data->definitions());
     }
 
     /**
@@ -167,9 +166,9 @@ final class Tools
             'set_article_status' => $this->setArticleStatus($args),
             'list_changes' => $this->listChanges($args),
             'undo_change' => $this->undoChange($args),
-            'create_upload_link' => (new Upload($this->addon, $this))->createLink(),
-            'list_uploads' => (new Upload($this->addon, $this))->listUploads(),
-            'delete_upload' => (new Upload($this->addon, $this))->delete($args),
+            'create_upload_link' => (new Upload($this))->createLink(),
+            'list_uploads' => (new Upload($this))->listUploads(),
+            'delete_upload' => (new Upload($this))->delete($args),
             default => (new DataTools($this->addon, $this))->call($name, $args),
         };
     }
@@ -598,11 +597,8 @@ final class Tools
             throw new ToolException('Kategorien lassen sich hier nicht löschen.');
         }
 
-        $login = rex::requireUser()->getLogin();
-        foreach (rex_sql::factory()->getArray('SELECT createuser FROM ' . rex::getTable('article') . ' WHERE id = ?', [$article->getId()]) as $row) {
-            if ($row['createuser'] !== $login) {
-                throw new ToolException('Diese Seite wurde nicht über diesen Server angelegt und lässt sich hier nicht löschen.');
-            }
+        if (!History::has('create_article', rex::getTable('article'), $article->getId())) {
+            throw new ToolException('Diese Seite wurde nicht über diesen Server angelegt und lässt sich hier nicht löschen.');
         }
 
         $before = $this->state($article->getId(), 0);
@@ -722,7 +718,7 @@ final class Tools
 
         $list = [];
         foreach ($entries as $entry) {
-            $item = ['change_id' => $entry['id'], 'date' => $entry['createdate'], 'tool' => $entry['tool']];
+            $item = ['change_id' => $entry['id'], 'date' => $entry['createdate'], 'by' => '' !== $entry['token_name'] ? $entry['token_name'] : $entry['user'], 'tool' => $entry['tool']];
             if ($articleTable === $entry['object_table']) {
                 $state = $entry['state_after'] ?? $entry['state_before'];
                 $item['article_id'] = $entry['object_id'];
@@ -1276,10 +1272,9 @@ final class Tools
 
     public function requireUser(): void
     {
-        $login = $this->addon->getConfig('user');
-        $user = is_string($login) && '' !== $login ? rex_user::forLogin($login) : null;
+        $user = Token::current()->user;
         if (!$user) {
-            throw new ToolException('Auf dieser Website ist nur Lesen freigegeben (kein Benutzer für Änderungen eingestellt).');
+            throw new ToolException('Mit diesem Zugang ist nur Lesen möglich (kein Benutzer für Änderungen eingestellt).');
         }
 
         rex::setProperty('user', $user);
@@ -1324,6 +1319,7 @@ final class Tools
         rex_log_file::factory(self::logPath(), 2_000_000)->add([
             $tool,
             json_encode($detail, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            Token::current()->name,
         ]);
     }
 }

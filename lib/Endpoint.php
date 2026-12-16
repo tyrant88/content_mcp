@@ -62,11 +62,6 @@ final class Endpoint
 
     private function isAuthorized(): bool
     {
-        $token = $this->addon->getConfig('token');
-        if (!is_string($token) || '' === $token) {
-            return false;
-        }
-
         $header = rex_server('HTTP_AUTHORIZATION', 'string', '') ?: rex_server('REDIRECT_HTTP_AUTHORIZATION', 'string', '');
         if ('' === $header && function_exists('getallheaders')) {
             // Apache reicht den Header je nach Anbindung nicht in $_SERVER durch
@@ -76,7 +71,10 @@ final class Endpoint
             return false;
         }
 
-        return hash_equals($token, trim(substr($header, 7)));
+        $token = Token::authenticate(trim(substr($header, 7)));
+        $token?->activate();
+
+        return null !== $token;
     }
 
     /**
