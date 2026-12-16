@@ -49,6 +49,7 @@ final class Tools
             'Regeln:',
             '- Baue Inhalte nur aus den vorhandenen Modulen. Neue Module, eigenes HTML, CSS oder Skripte sind nicht vorgesehen. Passt kein Modul, sag das, statt zu improvisieren.',
             '- Lies vor dem ersten Einsatz eines Moduls get_module und belege die Felder so wie in den Beispielblöcken (gleiche Feldnamen, gleiche Werteformate, gleiche HTML-Auszeichnung im Fließtext).',
+            '- Wie ein Block aussieht (Abstand, Farbe, Ausrichtung, Spalten und so weiter), steuern die Einstellungen seines Moduls. Geht es darum, auch bei vorhandenen Blöcken, sieh zuerst in „fields“ von get_module nach und setze bei Auswahlfeldern nur Werte aus „options“. Ist der Wunsch nicht eindeutig, nenne der Person die Möglichkeiten mit ihren Bezeichnungen. Gibt es keine passende Einstellung, sag das.',
             '- Inhalte sind sprachspezifisch: Jede Sprache hat eigene Blöcke. Ändere nur die Sprache, um die es geht, und weise auf die anderen Sprachen hin.',
             '- Texte, die dir die Person liefert, übernimmst du unverändert. Eigene Texte schreibst du nur, wenn sie darum bittet.',
             '- Bilder und Dateien: nur Dateinamen verwenden, die es im Medienpool schon gibt (du siehst sie in vorhandenen Blöcken und in list_uploads). Neue Dateien der Person kommen über create_upload_link in den Medienpool: wenn möglich lädst du sie selbst hoch, sonst gibst du ihr den Link. Nur Dateien hochladen, die die Person dir gegeben hat.',
@@ -111,7 +112,7 @@ final class Tools
                 'clang_id' => $clang,
             ], [], true),
             $this->definition('list_modules', 'Alle einsetzbaren Module mit ID, Name und Anzahl der Blöcke, die sie nutzen.', [], [], true),
-            $this->definition('get_module', 'Ein Modul im Detail: Eingabemaske und Ausgabe (PHP/HTML-Quelltext, daraus ergeben sich die Felder) und Beispielblöcke von der Website.', [
+            $this->definition('get_module', 'Ein Modul im Detail. „fields“ sind die Felder der Eingabemaske, wie sie im Backend stehen: Bezeichnung, Gruppe, Art und bei Auswahlfeldern unter „options“ alle zulässigen Werte mit ihrer Bedeutung, also auch Einstellungen wie Abstand, Farbe oder Ausrichtung. „default“ ist die Vorauswahl im Backend. Hat ein Feld einen „path“, enthält es JSON; path ist die Stelle darin, eine Zahl steht für den laufenden Eintrag einer wiederholbaren Liste. Dazu Quelltext von Eingabe und Ausgabe und Beispielblöcke von der Website.', [
                 'module_id' => ['type' => 'integer'],
             ], ['module_id'], true),
             $this->definition('get_article', 'Eine Seite mit allen Blöcken in Reihenfolge: Modul, Feldwerte, Adresse und Vorschau-Link.', [
@@ -318,9 +319,12 @@ final class Tools
             ];
         }
 
+        $fields = ModuleForm::fields($module, $examples[0]['article_id'] ?? rex_article::getSiteStartArticleId(), $examples[0]['clang_id'] ?? rex_clang::getStartId());
+
         return [
             'id' => $module['id'],
             'name' => $module['name'],
+            'fields' => $fields ?? 'Die Eingabemaske ließ sich nicht auslesen. Felder und Auswahlwerte ergeben sich aus „input“.',
             'input' => $module['input'],
             'output' => $module['output'],
             'examples' => $examples,
