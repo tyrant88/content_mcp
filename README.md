@@ -53,11 +53,13 @@ claude mcp add --transport http redaxo https://example.org/content-mcp --header 
 ```json
 {
   "mcp": {
-    "redaxo": {
-      "type": "remote",
-      "url": "https://example.org/content-mcp",
-      "oauth": false,
-      "headers": { "Authorization": "Bearer DEIN-TOKEN" }
+    "servers": {
+      "redaxo": {
+        "type": "remote",
+        "url": "https://example.org/content-mcp",
+        "oauth": false,
+        "headers": { "Authorization": "Bearer DEIN-TOKEN" }
+      }
     }
   }
 }
