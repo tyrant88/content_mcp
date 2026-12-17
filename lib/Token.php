@@ -1,6 +1,6 @@
 <?php
 
-namespace McpServer;
+namespace ContentMcp;
 
 use rex;
 use rex_sql;
@@ -68,7 +68,7 @@ final class Token
 
     public static function table(): string
     {
-        return rex::getTable('mcp_server_token');
+        return rex::getTable('content_mcp_token');
     }
 
     public function activate(): void

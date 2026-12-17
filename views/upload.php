@@ -3,7 +3,7 @@
 /**
  * Upload-Seite, eingebunden aus Upload::respond().
  *
- * @var McpServer\Upload $this
+ * @var ContentMcp\Upload $this
  * @var list<array<string, mixed>> $uploaded
  * @var list<string> $errors
  * @var bool $form

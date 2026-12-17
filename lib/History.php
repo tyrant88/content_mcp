@@ -1,6 +1,6 @@
 <?php
 
-namespace McpServer;
+namespace ContentMcp;
 
 use rex;
 use rex_sql;
@@ -78,6 +78,17 @@ final class History
     }
 
     /**
+     * @return int Anzahl der gelöschten Einträge
+     */
+    public static function deleteOlderThan(int $days): int
+    {
+        $sql = rex_sql::factory();
+        $sql->setQuery('DELETE FROM ' . self::table() . ' WHERE createdate < ?', [rex_sql::datetime(strtotime('-' . $days . ' days'))]);
+
+        return intval($sql->getRows());
+    }
+
+    /**
      * NULL und leerer Text gelten als gleich, Zahlen kommen je nach Quelle als Text.
      */
     public static function same(mixed $a, mixed $b): bool
@@ -97,7 +108,7 @@ final class History
 
     private static function table(): string
     {
-        return rex::getTable('mcp_server_history');
+        return rex::getTable('content_mcp_history');
     }
 
     /**

@@ -1,6 +1,6 @@
 <?php
 
-namespace McpServer;
+namespace ContentMcp;
 
 use rex_addon;
 use rex_article;
@@ -14,7 +14,7 @@ use rex_yrewrite;
  */
 final class Preview
 {
-    public const PATH = '/mcp/preview/';
+    public const PATH = 'preview/';
 
     private const VALID_HOURS = 24;
 
@@ -31,7 +31,7 @@ final class Preview
         $token = Token::current();
         $data = (time() + self::VALID_HOURS * 3600) . '-' . $article->getId() . '-' . $article->getClangId();
 
-        return $this->tools->baseUrl() . self::PATH . $token->id . '-' . $data . '-' . $token->sign('preview|' . $data);
+        return Route::url(self::PATH . $token->id . '-' . $data . '-' . $token->sign('preview|' . $data));
     }
 
     /**

@@ -1,8 +1,8 @@
 <?php
 
-$addon = rex_addon::get('mcp_server');
+$addon = rex_addon::get('content_mcp');
 
-$form = rex_config_form::factory('mcp_server');
+$form = rex_config_form::factory('content_mcp');
 
 $field = $form->addSelectField('online_edit');
 $field->setLabel($addon->i18n('online_edit'));

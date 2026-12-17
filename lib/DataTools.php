@@ -1,6 +1,6 @@
 <?php
 
-namespace McpServer;
+namespace ContentMcp;
 
 use rex;
 use rex_addon;
@@ -42,7 +42,8 @@ final class DataTools
         foreach (preg_split('/\R/', $this->addon->getConfig('yform_tables', '')) ?: [] as $line) {
             $parts = preg_split('/\s+/', trim($line), -1, PREG_SPLIT_NO_EMPTY) ?: [];
             $name = array_shift($parts);
-            if (null === $name || !rex_yform_manager_table::get($name)) {
+            $table = null === $name ? null : rex_yform_manager_table::get($name);
+            if (!$table || !Access::table($table)) {
                 continue;
             }
 
@@ -273,7 +274,7 @@ final class DataTools
     private function saveDataset(array $args, bool $update): array
     {
         $this->tools->requireUser();
-        $table = $this->table($args);
+        $table = $this->table($args, true);
         $tableName = $table->getTableName();
         $defaults = $this->tables()[$tableName];
 
@@ -358,7 +359,7 @@ final class DataTools
         }
 
         $this->tools->requireUser();
-        $table = $this->table($args);
+        $table = $this->table($args, true);
         $tableName = $table->getTableName();
         $name = array_key_first($this->tables()[$tableName]);
         if (null === $name) {
@@ -487,7 +488,7 @@ final class DataTools
      */
     public function undo(array $entry, bool $force): array
     {
-        $table = $this->table(['table' => $entry['object_table']]);
+        $table = $this->table(['table' => $entry['object_table']], true);
         $tableName = $table->getTableName();
         $defaults = $this->tables()[$tableName];
         $id = $entry['object_id'];
@@ -554,7 +555,7 @@ final class DataTools
     private function delete(array $args): array
     {
         $this->tools->requireUser();
-        $table = $this->table($args);
+        $table = $this->table($args, true);
         $tableName = $table->getTableName();
         $id = $this->tools->int($args, 'id');
 
@@ -593,14 +594,19 @@ final class DataTools
     /**
      * @param array<mixed> $args
      */
-    private function table(array $args): rex_yform_manager_table
+    private function table(array $args, bool $write = false): rex_yform_manager_table
     {
         $name = $args['table'] ?? null;
         if (!is_string($name) || !isset($this->tables()[$name])) {
             throw new ToolException('Die Tabelle gibt es nicht oder sie ist hier nicht freigegeben.');
         }
 
-        return rex_yform_manager_table::get($name);
+        $table = rex_yform_manager_table::get($name);
+        if ($write && !Access::table($table, true)) {
+            throw Access::denied('diese Tabelle ändern');
+        }
+
+        return $table;
     }
 
     /**

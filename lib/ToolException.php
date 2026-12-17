@@ -1,6 +1,6 @@
 <?php
 
-namespace McpServer;
+namespace ContentMcp;
 
 use RuntimeException;
 

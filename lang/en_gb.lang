@@ -1,0 +1,45 @@
+content_mcp_title = Content MCP
+content_mcp_endpoint = Address for the connector
+content_mcp_endpoint_note = In the connector, set the request header “Authorization: Bearer” to a token from the list. Give every person and every program their own.
+content_mcp_settings = Settings
+content_mcp_tokens = Access
+content_mcp_token_name = Name
+content_mcp_token_name_note = Who or what uses this access. Shown with every change in the history.
+content_mcp_token_add = Add access
+content_mcp_token_name_missing = Please enter a name.
+content_mcp_token_created = The token for “{0}”. It is shown only now, please copy it to the connector right away:
+content_mcp_token_deleted = The access has been deleted.
+content_mcp_token_delete_confirm = Delete this access? The connector using it will stop working immediately.
+content_mcp_token_createdate = Created
+content_mcp_token_lastused = Last used
+content_mcp_token_never = never
+content_mcp_token_function = Function
+content_mcp_token_none = No access yet. Without one, the server cannot be reached.
+content_mcp_token_user_locked = {0} (deleted or locked, access is invalid)
+content_mcp_user = User for changes
+content_mcp_user_note = Changes are saved as this backend user, and the user’s REDAXO permissions apply. Without a user, access is read-only but covers all pages and released tables.
+content_mcp_user_none = – read only –
+content_mcp_online_edit = Edit online pages
+content_mcp_online_edit_no = no, offline pages only
+content_mcp_online_edit_yes = yes
+content_mcp_blocked_modules = Blocked modules
+content_mcp_blocked_modules_note = The server neither sees nor uses these modules.
+content_mcp_preview_query = Parameter for preview links
+content_mcp_preview_query_note = Appended to preview links, e.g. preview=1. If the maintenance addon locks the website, preview links get through automatically for 24 hours, provided a secret is set there.
+content_mcp_log = Log
+content_mcp_log_empty = No entries yet.
+content_mcp_log_time = Time
+content_mcp_log_token = Access
+content_mcp_log_tool = Tool
+content_mcp_log_detail = Details
+content_mcp_yform_tables = Released YForm tables
+content_mcp_yform_tables_note = One table per line, optionally followed by field=value for new records, e.g. rex_products status=H – the server cannot change this field afterwards.
+content_mcp_status_switch = Switch status
+content_mcp_status_switch_note = Pages online/offline, and for records the field from the default (field=value) of the released tables. The server switches only on explicit instruction in the chat.
+content_mcp_status_switch_no = no, only in the backend
+content_mcp_status_switch_yes = yes, on explicit instruction
+content_mcp_cronjob_title = Content MCP: clean up history
+content_mcp_cronjob_days = Keep entries (days)
+content_mcp_cronjob_days_note = Older changes can then no longer be undone via chat, and pages, records and files created back then can no longer be deleted via chat.
+content_mcp_cronjob_days_invalid = The number of days must be at least 1.
+content_mcp_cronjob_deleted = Deleted entries: {0}

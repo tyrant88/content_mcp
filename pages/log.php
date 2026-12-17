@@ -1,8 +1,8 @@
 <?php
 
-use McpServer\Tools;
+use ContentMcp\Tools;
 
-$addon = rex_addon::get('mcp_server');
+$addon = rex_addon::get('content_mcp');
 
 $rows = '';
 if (is_file(Tools::logPath())) {

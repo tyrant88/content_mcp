@@ -1,6 +1,6 @@
 <?php
 
-namespace McpServer;
+namespace ContentMcp;
 
 use rex;
 use rex_addon;
@@ -38,7 +38,7 @@ final class Tools
 
     public static function logPath(): string
     {
-        return rex_path::addonData('mcp_server', 'mcp.log');
+        return rex_path::addonData('content_mcp', 'mcp.log');
     }
 
     public function instructions(): string
@@ -205,16 +205,19 @@ final class Tools
 
         $languages = [];
         foreach (rex_clang::getAll() as $clang) {
+            if (!Access::clang($clang->getId())) {
+                continue;
+            }
             $languages[] = ['id' => $clang->getId(), 'code' => $clang->getCode(), 'name' => $clang->getName(), 'online' => $clang->isOnline()];
         }
 
         $categories = [];
         foreach (rex_category::getRootCategories(false, $clangId) as $category) {
-            $categories[] = $this->categoryNode($category);
+            array_push($categories, ...$this->categoryNodes($category));
         }
 
         $articles = [];
-        foreach (rex_article::getRootArticles(false, $clangId) as $article) {
+        foreach (Access::category(0) ? rex_article::getRootArticles(false, $clangId) : [] as $article) {
             $articles[] = $this->articleNode($article);
         }
 
@@ -229,10 +232,20 @@ final class Tools
     }
 
     /**
-     * @return array<string, mixed>
+     * Die Kategorie selbst oder, wenn der Benutzer sie nicht sehen darf, die erlaubten darunter.
+     *
+     * @return list<array<string, mixed>>
      */
-    private function categoryNode(rex_category $category): array
+    private function categoryNodes(rex_category $category): array
     {
+        $children = [];
+        foreach ($category->getChildren(false) as $child) {
+            array_push($children, ...$this->categoryNodes($child));
+        }
+        if (!Access::category($category->getId())) {
+            return $children;
+        }
+
         $node = $this->articleNode($category->getStartArticle());
         $node['name'] = $category->getName();
 
@@ -246,15 +259,11 @@ final class Tools
             $node['articles'] = $articles;
         }
 
-        $children = [];
-        foreach ($category->getChildren(false) as $child) {
-            $children[] = $this->categoryNode($child);
-        }
         if ([] !== $children) {
             $node['categories'] = $children;
         }
 
-        return $node;
+        return [$node];
     }
 
     /**
@@ -302,19 +311,25 @@ final class Tools
         $module = $this->module($this->int($args, 'module_id'));
 
         $rows = rex_sql::factory()->getArray(
-            'SELECT * FROM ' . rex::getTable('article_slice') . ' WHERE module_id = ? AND revision = 0 ORDER BY updatedate DESC LIMIT 3',
+            'SELECT * FROM ' . rex::getTable('article_slice') . ' WHERE module_id = ? AND revision = 0 ORDER BY updatedate DESC LIMIT 50',
             [$module['id']],
         );
 
         $examples = [];
         foreach ($rows as $row) {
             $article = rex_article::get($row['article_id'], $row['clang_id']);
+            if (count($examples) >= 3) {
+                break;
+            }
+            if (!$article || !Access::article($article) || !Access::clang(intval($row['clang_id']))) {
+                continue;
+            }
             $examples[] = [
                 'slice_id' => $row['id'],
                 'article_id' => $row['article_id'],
                 'clang_id' => $row['clang_id'],
-                'article' => $article?->getName(),
-                'url' => $article ? $this->url($article) : null,
+                'article' => $article->getName(),
+                'url' => $this->url($article),
                 'values' => $this->sliceValues($row),
             ];
         }
@@ -501,17 +516,27 @@ final class Tools
         $this->requireUser();
         $slice = $this->slice($this->int($args, 'slice_id'));
         $article = $this->writableArticle($slice['article_id'], $slice['clang_id']);
+        $this->module($slice['module_id']);
+        Access::require('moveSlice[]', 'Blöcke verschieben');
         $direction = $args['direction'] ?? null;
         if ('up' !== $direction && 'down' !== $direction) {
             throw new ToolException('direction muss „up“ oder „down“ sein.');
         }
 
         $before = $this->state($article->getId(), $article->getClangId());
-        try {
-            rex_content_service::moveSlice($slice['id'], $slice['clang_id'], 'move' . $direction);
-        } catch (rex_api_exception $e) {
-            throw new ToolException($e->getMessage());
+        // nicht über rex_content_service::moveSlice(): Das sortiert nach updatedate und verschiebt
+        // deshalb nur zufällig, wenn beide Blöcke in derselben Sekunde geändert wurden
+        $ids = array_column(array_filter($before['slices'], static fn (array $row) => $row['ctype_id'] == $slice['ctype_id']), 'id');
+        $position = array_search($slice['id'], $ids);
+        $neighbour = $ids[$position + ('up' === $direction ? -1 : 1)] ?? null;
+        if (null === $neighbour) {
+            throw new ToolException('Der Block steht schon ganz ' . ('up' === $direction ? 'oben' : 'unten') . '.');
         }
+        $slices = array_column($before['slices'], null, 'id');
+        $this->writeOrder($article, [
+            $slice['id'] => intval($slices[$neighbour]['priority']),
+            $neighbour => intval($slices[$slice['id']]['priority']),
+        ], $slices, 'move' . $direction);
 
         $this->touchArticle($article);
         $changeId = $this->record('move_slice', $article, $before);
@@ -560,6 +585,10 @@ final class Tools
         if (0 !== $categoryId && !rex_category::get($categoryId)) {
             throw new ToolException('Die Kategorie ' . $categoryId . ' gibt es nicht.');
         }
+        Access::require('addArticle[]', 'Seiten anlegen');
+        if (!Access::category($categoryId)) {
+            throw Access::denied('in dieser Kategorie arbeiten');
+        }
         $this->requireReachable($categoryId);
 
         $newId = null;
@@ -578,7 +607,7 @@ final class Tools
             rex_yrewrite::generatePathFile([]);
         }
 
-        $article = $this->article($newId, rex_clang::getStartId());
+        $article = $this->article($newId, rex_clang::getStartId(), false);
         History::record('create_article', rex::getTable('article'), $article->getId(), 0, null, $this->state($article->getId(), 0));
         $this->log('create_article', ['article' => $article->getId(), 'category' => $categoryId, 'name' => $name]);
 
@@ -598,7 +627,8 @@ final class Tools
     private function deleteArticle(array $args): array
     {
         $this->requireUser();
-        $article = $this->article($this->int($args, 'article_id'), rex_clang::getStartId());
+        Access::require('deleteArticle[]', 'Seiten löschen');
+        $article = $this->article($this->int($args, 'article_id'), rex_clang::getStartId(), false);
         if ($article->isStartArticle()) {
             throw new ToolException('Kategorien lassen sich hier nicht löschen.');
         }
@@ -640,6 +670,7 @@ final class Tools
         if (!is_bool($args['online'] ?? null)) {
             throw new ToolException('online muss true oder false sein.');
         }
+        $this->requireStatusPerm($article);
         $status = $args['online'] ? 1 : 0;
 
         $before = $this->state($article->getId(), $article->getClangId());
@@ -687,6 +718,11 @@ final class Tools
         }
 
         return $websites;
+    }
+
+    private function requireStatusPerm(rex_article $article): void
+    {
+        Access::require($article->isStartArticle() ? 'publishCategory[]' : 'publishArticle[]', 'Seiten online oder offline stellen');
     }
 
     private function writeStatus(rex_article $article, int $status): void
@@ -758,7 +794,7 @@ final class Tools
             }
             $entries = History::find($table, isset($args['id']) ? $this->int($args, 'id') : null, null, 30);
         } else {
-            $entries = History::find(null, null, null, 30);
+            $entries = History::find(null, null, null, 100);
         }
 
         $list = [];
@@ -766,6 +802,10 @@ final class Tools
             $item = ['change_id' => $entry['id'], 'date' => $entry['createdate'], 'by' => '' !== $entry['token_name'] ? $entry['token_name'] : $entry['user'], 'tool' => $entry['tool']];
             if ($articleTable === $entry['object_table']) {
                 $state = $entry['state_after'] ?? $entry['state_before'];
+                $row = $state['articles'][0] ?? null;
+                if (!$row || !Access::category(intval(1 == $row['startarticle'] ? $row['id'] : $row['parent_id'])) || (0 != $entry['clang_id'] && !Access::clang(intval($entry['clang_id'])))) {
+                    continue;
+                }
                 $item['article_id'] = $entry['object_id'];
                 $item['article'] = $state['articles'][0]['name'] ?? null;
                 if (0 != $entry['clang_id']) {
@@ -773,7 +813,11 @@ final class Tools
                 }
                 $item += $this->describe($entry);
             } elseif (rex::getTable('media') === $entry['object_table']) {
-                $item['filename'] = ($entry['state_after'] ?? $entry['state_before'])['filename'];
+                $media = $entry['state_after'] ?? $entry['state_before'];
+                if (!Access::mediaCategory(intval($media['category_id']))) {
+                    continue;
+                }
+                $item['filename'] = $media['filename'];
                 $item['change'] = null === $entry['state_after'] ? 'Datei gelöscht' : 'Datei hochgeladen';
             } elseif (isset($data->tables()[$entry['object_table']])) {
                 $item['table'] = $entry['object_table'];
@@ -783,6 +827,9 @@ final class Tools
                 continue;
             }
             $list[] = $item;
+            if (30 === count($list)) {
+                break;
+            }
         }
 
         return $list;
@@ -919,6 +966,7 @@ final class Tools
             if (!(new DataTools($this->addon, $this))->statusSwitchable()) {
                 throw new ToolException('Online und offline schalten ist hier nicht freigegeben.');
             }
+            $this->requireStatusPerm($article);
             if (!History::same($state['articles'][0]['status'], $newStatus)) {
                 $conflicts[] = 'Online-Status';
             }
@@ -968,6 +1016,9 @@ final class Tools
 
         if (null === $status && [] === $remove && [] === $insert && [] === $update && [] === $order) {
             throw new ToolException('Diese Änderung ist bereits zurückgenommen.');
+        }
+        if ([] !== $order) {
+            Access::require('moveSlice[]', 'Blöcke verschieben');
         }
         if ([] !== $remove || [] !== $insert || [] !== $update || [] !== $order) {
             $this->writableArticle($article->getId(), $article->getClangId());
@@ -1019,11 +1070,11 @@ final class Tools
      * @param array<int, int> $order Position je Block-ID
      * @param array<int, array<string, mixed>> $slices
      */
-    private function writeOrder(rex_article $article, array $order, array $slices): void
+    private function writeOrder(rex_article $article, array $order, array $slices, string $direction = ''): void
     {
         $id = array_key_first($order);
         rex_extension::registerPoint(new rex_extension_point('SLICE_MOVE', '', [
-            'direction' => '',
+            'direction' => $direction,
             'slice_id' => $id,
             'article_id' => $article->getId(),
             'clang_id' => $article->getClangId(),
@@ -1071,6 +1122,10 @@ final class Tools
             }
             $path = $parent->getPath() . $parent->getId() . '|';
         }
+        Access::require('addArticle[]', 'Seiten anlegen');
+        if (!Access::category(intval($parentId))) {
+            throw Access::denied('in dieser Kategorie arbeiten');
+        }
 
         foreach ($entry['state_before']['articles'] as $row) {
             if (!rex_clang::exists($row['clang_id'])) {
@@ -1109,7 +1164,7 @@ final class Tools
             rex_yrewrite::generatePathFile([]);
         }
 
-        $article = $this->article($articleId, rex_clang::getStartId());
+        $article = $this->article($articleId, rex_clang::getStartId(), false);
 
         return [
             'ok' => true,
@@ -1161,22 +1216,36 @@ final class Tools
     private function clang(array $args): int
     {
         if (!isset($args['clang_id'])) {
-            return rex_clang::getStartId();
+            foreach ([rex_clang::getStartId(), ...rex_clang::getAllIds()] as $clangId) {
+                if (Access::clang($clangId)) {
+                    return $clangId;
+                }
+            }
+            throw Access::denied('in einer der Sprachen arbeiten');
         }
 
         $clangId = $this->int($args, 'clang_id');
         if (!rex_clang::exists($clangId)) {
             throw new ToolException('Die Sprache ' . $clangId . ' gibt es nicht.');
         }
+        if (!Access::clang($clangId)) {
+            throw Access::denied('in dieser Sprache arbeiten');
+        }
 
         return $clangId;
     }
 
-    private function article(int $articleId, int $clangId): rex_article
+    /**
+     * @param bool $checkClang false, wenn es um die Seite in allen Sprachen geht
+     */
+    private function article(int $articleId, int $clangId, bool $checkClang = true): rex_article
     {
         $article = rex_article::get($articleId, $clangId);
         if (!$article) {
             throw new ToolException('Die Seite ' . $articleId . ' gibt es in der Sprache ' . $clangId . ' nicht.');
+        }
+        if (!Access::article($article) || ($checkClang && !Access::clang($clangId))) {
+            throw Access::denied('mit dieser Seite arbeiten');
         }
 
         return $article;
@@ -1185,6 +1254,7 @@ final class Tools
     private function writableArticle(int $articleId, int $clangId): rex_article
     {
         $article = $this->article($articleId, $clangId);
+        Access::requireLiveVersion();
         if ($article->isOnline() && 1 != $this->addon->getConfig('online_edit')) {
             throw new ToolException('Die Seite „' . $article->getName() . '“ ist online. Online-Seiten dürfen auf dieser Website nicht geändert werden, nur Offline-Seiten.');
         }
@@ -1220,6 +1290,10 @@ final class Tools
 
     private function isBlocked(int $moduleId): bool
     {
+        if (!Access::module($moduleId)) {
+            return true;
+        }
+
         $blocked = $this->addon->getConfig('blocked_modules', []);
         if (is_string($blocked)) {
             $blocked = array_filter(explode('|', $blocked), static fn (string $id) => '' !== $id);
@@ -1342,17 +1416,12 @@ final class Tools
             return rex_yrewrite::getFullUrlByArticleId($article->getId(), $article->getClangId(), [], '&');
         }
 
-        return $this->baseUrl() . '/' . ltrim(rex_getUrl($article->getId(), $article->getClangId(), [], '&'), '/');
+        return rtrim(rex::getServer(), '/') . '/' . ltrim(rex_getUrl($article->getId(), $article->getClangId(), [], '&'), './');
     }
 
     private function previewUrl(rex_article $article): string
     {
         return (new Preview($this))->url($article);
-    }
-
-    public function baseUrl(): string
-    {
-        return rtrim(rex::getServer(), '/');
     }
 
     /**

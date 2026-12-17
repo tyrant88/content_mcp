@@ -1,0 +1,113 @@
+# Content MCP für REDAXO
+
+Mit diesem AddOn pflegt eine KI wie Claude die Inhalte einer REDAXO-Website. Du sagst im Chat, was sich ändern soll, zum Beispiel „Leg unter Produkte eine Seite für das neue Gerät an, Texte und Bild schicke ich dir“, und die KI setzt es mit den vorhandenen Modulen um.
+
+Die Verbindung läuft über das [Model Context Protocol](https://modelcontextprotocol.io) (MCP). Es funktioniert mit jedem Programm, das einen MCP-Server per HTTP ansprechen und dabei einen festen Token mitschicken kann.
+
+## Was die KI kann
+
+- Seitenbaum, Seiten, Module und deren Einstellungen lesen
+- Seiten anlegen, Blöcke anlegen, ändern, verschieben und löschen
+- Datensätze aus freigegebenen YForm-Tabellen lesen, anlegen und ändern
+- Bilder und PDF-Dateien in den Medienpool hochladen
+- Seiten und Datensätze online oder offline schalten, wenn du das in den Einstellungen erlaubst
+- jede ihrer Änderungen einzeln zurücknehmen
+
+## Was sie nicht kann
+
+- Module, Templates, CSS oder Skripte ändern
+- Seiten, Datensätze und Dateien löschen, die nicht über diesen Server angelegt wurden
+- Kategorien anlegen oder löschen
+- mehr als der REDAXO-Benutzer, unter dem sie arbeitet
+
+Neue Seiten sind immer offline.
+
+## Voraussetzungen
+
+- REDAXO ab 5.18, PHP ab 8.1
+- Die Website muss für Chat-Programme im Netz per HTTPS erreichbar sein.
+- Optional: YForm (ab 4.1) für Datentabellen, yrewrite, maintenance und cronjob
+
+## Einrichten
+
+1. AddOn installieren.
+2. Für die KI am besten einen eigenen REDAXO-Benutzer anlegen, zum Beispiel „KI“. Im Backend ist dann zu sehen, was zuletzt die KI geändert hat.
+3. Unter **Content MCP > Zugänge** für jede Person und jedes Programm einen Zugang anlegen. Der Token wird nur einmal angezeigt.
+4. Unter **Content MCP > Einstellungen** festlegen, was erlaubt ist.
+5. Die Adresse und den Token im Programm eintragen.
+
+Die Adresse steht auf der Seite „Zugänge“. Mit yrewrite lautet sie `https://example.org/content-mcp`, sonst `https://example.org/index.php?content-mcp`.
+
+### Claude
+
+Im Chat einen eigenen Connector mit der Adresse anlegen und als Request-Header `Authorization: Bearer` den Token eintragen. Im Team-Konto legt ihn ein Owner an, alle Mitglieder arbeiten dann mit demselben Token.
+
+Claude Code:
+
+```bash
+claude mcp add --transport http redaxo https://example.org/content-mcp --header "Authorization: Bearer DEIN-TOKEN"
+```
+
+### OpenCode
+
+```json
+{
+  "mcp": {
+    "redaxo": {
+      "type": "remote",
+      "url": "https://example.org/content-mcp",
+      "oauth": false,
+      "headers": { "Authorization": "Bearer DEIN-TOKEN" }
+    }
+  }
+}
+```
+
+Programme, die nur OAuth anbieten, werden noch nicht unterstützt.
+
+## Rechte
+
+Ein Zugang arbeitet unter einem REDAXO-Benutzer, und dessen Rolle gilt wie im Backend: Kategorien, Sprachen, Module, Medienkategorien, YForm-Tabellen und die Rechte zum Anlegen, Löschen, Verschieben und Veröffentlichen. Wird der Benutzer gesperrt oder gelöscht, gilt auch der Zugang nicht mehr.
+
+Zusätzlich gelten die Einstellungen des AddOns. Sie begrenzen alle Zugänge, auch die von Administratoren.
+
+Ein Zugang **ohne Benutzer kann nur lesen**, sieht aber alle Seiten (auch offline), den Quelltext der nicht gesperrten Module und alle freigegebenen Tabellen. Gib einen solchen Token nicht an Außenstehende.
+
+**Wichtig:** Was die KI liest, geht an den Anbieter des Programms, mit dem du arbeitest. Gib keine Tabellen mit personenbezogenen Daten frei.
+
+## Datentabellen
+
+In den Einstellungen steht pro Zeile eine YForm-Tabelle. Dahinter kann `feld=wert` stehen:
+
+```
+rex_news status=0
+rex_products status=H
+```
+
+Neue Datensätze bekommen diesen Wert und sind damit zunächst nicht sichtbar. Ändern lässt sich das Feld nur, wenn „Status schalten“ erlaubt ist.
+
+## Dateien hochladen
+
+Die KI bekommt eine Adresse, die 30 Minuten gilt. Entweder lädt sie die Datei selbst dorthin, oder du öffnest den Link und wählst die Dateien aus. Erlaubt sind JPG, PNG, GIF, WebP, AVIF und PDF bis 20 MB. Sie landen in der Medienkategorie „KI-Uploads“. Darf der Benutzer nicht auf alle Medienkategorien zugreifen, lege sie vorher an und gib sie ihm in seiner Rolle frei.
+
+Damit der Claude-Chat selbst hochladen kann, muss die Domain der Website dort für den Netzwerkzugriff freigegeben sein (Einstellungen > Funktionen, im Team-Konto durch den Owner). Sonst bleibt der Weg über den Link.
+
+## Vorschau
+
+Nach jeder Änderung nennt die KI einen Vorschau-Link. Sperrt das AddOn maintenance die Website, gilt der Link 24 Stunden und lässt den Besucher durch die Sperre, sofern dort ein Secret eingestellt ist. Er sieht damit in dieser Sitzung die ganze gesperrte Website.
+
+Zeigt dein Template Offline-Seiten nur mit einem bestimmten Parameter an, trage ihn unter „Parameter für Vorschau-Links“ ein.
+
+## Verlauf
+
+Jede Änderung wird mit dem Stand davor und danach gespeichert, unabhängig von der History in Struktur und YForm. Die KI kann sie einzeln zurücknehmen. Wurde an derselben Stelle weitergearbeitet, fragt sie nach. Gelöschte Seiten und Datensätze kommen mit derselben ID zurück, Dateien nicht.
+
+Damit die Tabelle nicht endlos wächst, gibt es den Cronjob-Typ **„Content MCP: Verlauf aufräumen“**. Ein Cronjob wird nicht automatisch angelegt.
+
+## Unterschied zu AI Platform
+
+[AI Platform](https://github.com/FriendsOfREDAXO/ai_platform) bringt ebenfalls einen MCP-Server mit. Er stellt Werkzeuge bereit, die ein Projekt selbst festlegt; Änderungswünsche reichen Agenten dort über eine REST-API ein, und ein Redakteur gibt sie frei. Dieses AddOn ändert Inhalte direkt und macht sie zurücknehmbar. Beide nutzen verschiedene Adressen.
+
+## Lizenz
+
+MIT, siehe [LICENSE](LICENSE).

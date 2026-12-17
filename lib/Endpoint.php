@@ -1,6 +1,6 @@
 <?php
 
-namespace McpServer;
+namespace ContentMcp;
 
 use rex;
 use rex_addon;
@@ -15,19 +15,11 @@ use Throwable;
  */
 final class Endpoint
 {
-    private const PATH = '/mcp';
     private const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 
     public function __construct(
         private readonly rex_addon $addon,
     ) {}
-
-    public static function matches(): bool
-    {
-        $path = parse_url(rex_server('REQUEST_URI', 'string', ''), PHP_URL_PATH);
-
-        return is_string($path) && self::PATH === rtrim($path, '/');
-    }
 
     public function handle(): never
     {

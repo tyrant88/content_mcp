@@ -1,9 +1,10 @@
 <?php
 
-use McpServer\Token;
+use ContentMcp\Route;
+use ContentMcp\Token;
 
-$addon = rex_addon::get('mcp_server');
-$csrfToken = rex_csrf_token::factory('mcp_server_token');
+$addon = rex_addon::get('content_mcp');
+$csrfToken = rex_csrf_token::factory('content_mcp_token');
 
 $func = rex_request('func', 'string');
 $name = trim(rex_post('name', 'string'));
@@ -30,7 +31,7 @@ if (in_array($func, ['create', 'delete'], true) && !$csrfToken->isValid()) {
 if ('add' === $func) {
     $select = new rex_select();
     $select->setName('user');
-    $select->setId('mcp-server-token-user');
+    $select->setId('content-mcp-token-user');
     $select->setAttribute('class', 'form-control');
     $select->setSize(1);
     $select->addOption($addon->i18n('user_none'), '');
@@ -42,12 +43,12 @@ if ('add' === $func) {
     $fragment = new rex_fragment();
     $fragment->setVar('elements', [
         [
-            'label' => '<label for="mcp-server-token-name">' . $addon->i18n('token_name') . '</label>',
-            'field' => '<input class="form-control" type="text" id="mcp-server-token-name" name="name" value="' . rex_escape($name) . '" maxlength="191" required autofocus>',
+            'label' => '<label for="content-mcp-token-name">' . $addon->i18n('token_name') . '</label>',
+            'field' => '<input class="form-control" type="text" id="content-mcp-token-name" name="name" value="' . rex_escape($name) . '" maxlength="191" required autofocus>',
             'note' => $addon->i18n('token_name_note'),
         ],
         [
-            'label' => '<label for="mcp-server-token-user">' . $addon->i18n('user') . '</label>',
+            'label' => '<label for="content-mcp-token-user">' . $addon->i18n('user') . '</label>',
             'field' => $select->get(),
             'note' => $addon->i18n('user_note'),
         ],
@@ -74,10 +75,10 @@ if ('add' === $func) {
 
 $fragment = new rex_fragment();
 $fragment->setVar('title', $addon->i18n('endpoint'));
-$fragment->setVar('body', '<p><code>' . rex_escape(rtrim(rex::getServer(), '/') . '/mcp') . '</code></p><p>' . $addon->i18n('endpoint_note') . '</p>', false);
+$fragment->setVar('body', '<p><code>' . rex_escape(Route::url()) . '</code></p><p>' . $addon->i18n('endpoint_note') . '</p>', false);
 echo $fragment->parse('core/page/section.php');
 
-$list = rex_list::factory('SELECT id, name, user, createdate, lastused FROM ' . Token::table() . ' ORDER BY name, id', 50, 'mcp_server_token');
+$list = rex_list::factory('SELECT id, name, user, createdate, lastused FROM ' . Token::table() . ' ORDER BY name, id', 50, 'content_mcp_token');
 $list->addTableAttribute('class', 'table-striped table-hover');
 $list->setNoRowsMessage($addon->i18n('token_none'));
 

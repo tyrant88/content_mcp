@@ -1,6 +1,6 @@
 <?php
 
-rex_sql_table::get(rex::getTable('mcp_server_token'))
+rex_sql_table::get(rex::getTable('content_mcp_token'))
     ->ensurePrimaryIdColumn()
     ->ensureColumn(new rex_sql_column('name', 'varchar(191)'))
     ->ensureColumn(new rex_sql_column('token_hash', 'char(64)'))
@@ -10,7 +10,7 @@ rex_sql_table::get(rex::getTable('mcp_server_token'))
     ->ensureIndex(new rex_sql_index('token_hash', ['token_hash'], rex_sql_index::UNIQUE))
     ->ensure();
 
-rex_sql_table::get(rex::getTable('mcp_server_history'))
+rex_sql_table::get(rex::getTable('content_mcp_history'))
     ->ensurePrimaryIdColumn()
     ->ensureColumn(new rex_sql_column('createdate', 'datetime'))
     ->ensureColumn(new rex_sql_column('user', 'varchar(191)'))

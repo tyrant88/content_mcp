@@ -1,6 +1,6 @@
 <?php
 
-namespace McpServer;
+namespace ContentMcp;
 
 use rex;
 use rex_api_exception;
@@ -10,7 +10,6 @@ use rex_media_category;
 use rex_media_category_service;
 use rex_media_service;
 use rex_path;
-use rex_request;
 use rex_response;
 use rex_sql;
 
@@ -20,7 +19,7 @@ use rex_sql;
  */
 final class Upload
 {
-    public const PATH = '/mcp/upload/';
+    public const PATH = 'upload/';
 
     private const EXTENSIONS = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'avif', 'pdf'];
     private const CATEGORY = 'KI-Uploads';
@@ -51,10 +50,11 @@ final class Upload
     public function createLink(): array
     {
         $this->tools->requireUser();
+        $this->requireCategory();
 
         $token = Token::current();
         $expires = time() + self::VALID_MINUTES * 60;
-        $url = rtrim(rex::getServer(), '/') . self::PATH . $token->id . '-' . $expires . '-' . $token->sign('upload|' . $expires);
+        $url = Route::url(self::PATH . $token->id . '-' . $expires . '-' . $token->sign('upload|' . $expires));
 
         return [
             'url' => $url,
@@ -74,7 +74,7 @@ final class Upload
         $list = [];
         foreach (History::find(rex::getTable('media'), null, null, 100) as $entry) {
             $media = 'upload_media' === $entry['tool'] ? $this->uploaded($entry['state_after']['filename']) : null;
-            if ($media && count($list) < 30) {
+            if ($media && Access::mediaCategory($media->getCategoryId()) && count($list) < 30) {
                 $list[] = ['date' => $entry['createdate']] + $this->describe($media);
             }
         }
@@ -93,6 +93,10 @@ final class Upload
         $media = $this->uploaded($filename);
         if (!$media) {
             throw new ToolException('Die Datei „' . $filename . '“ gibt es nicht oder sie wurde nicht über diesen Server hochgeladen.');
+        }
+
+        if (!Access::mediaCategory($media->getCategoryId())) {
+            throw Access::denied('Dateien in dieser Medienkategorie löschen');
         }
 
         $before = $this->state($media->getId());
@@ -131,6 +135,7 @@ final class Upload
         $errors = [];
         try {
             $this->tools->requireUser();
+            $this->requireCategory();
             $files = $this->files();
             if ([] === $files) {
                 $errors[] = 'Keine Datei angekommen. Zulässig sind höchstens ' . rex_formatter::bytes($this->maxBytes()) . ' pro Datei.';
@@ -188,7 +193,7 @@ final class Upload
 
         try {
             $result = rex_media_service::addMedia([
-                'category_id' => $this->categoryId(),
+                'category_id' => $this->findCategory() ?? 0,
                 'title' => '',
                 'file' => ['name' => $file['name'], 'tmp_name' => $file['tmp_name'], 'error' => $file['error']],
             ], true, self::EXTENSIONS);
@@ -206,25 +211,29 @@ final class Upload
         return $this->describe($media);
     }
 
-    private function categoryId(): int
+    private function findCategory(): ?int
     {
-        $find = static function (): ?int {
-            foreach (rex_media_category::getRootCategories() as $category) {
-                if (self::CATEGORY === $category->getName()) {
-                    return $category->getId();
-                }
+        foreach (rex_media_category::getRootCategories() as $category) {
+            if (self::CATEGORY === $category->getName()) {
+                return intval($category->getId());
             }
-
-            return null;
-        };
-
-        $id = $find();
-        if (null === $id) {
-            rex_media_category_service::addCategory(self::CATEGORY, null);
-            $id = $find();
         }
 
-        return $id ?? 0;
+        return null;
+    }
+
+    /**
+     * Legt die Medienkategorie bei Bedarf an; das darf wie im Backend nur, wer alle Medienkategorien hat.
+     */
+    private function requireCategory(): void
+    {
+        $id = $this->findCategory();
+        if (!Access::mediaCategory($id ?? 0)) {
+            throw Access::denied('in die Medienkategorie „' . self::CATEGORY . '“ hochladen' . (null === $id ? ' (sie fehlt noch und muss im Medienpool angelegt werden)' : ''));
+        }
+        if (null === $id) {
+            rex_media_category_service::addCategory(self::CATEGORY, null);
+        }
     }
 
     private function uploaded(string $filename): ?rex_media
@@ -262,7 +271,15 @@ final class Upload
 
     private function maxBytes(): int
     {
-        return min(self::MAX_BYTES, rex_request::getMaxUploadSize());
+        $limits = [self::MAX_BYTES];
+        foreach (['upload_max_filesize', 'post_max_size'] as $option) {
+            $limit = intval(rex_ini_get($option));
+            if ($limit > 0) {
+                $limits[] = $limit;
+            }
+        }
+
+        return min($limits);
     }
 
     private static function plain(string $html): string
@@ -288,7 +305,7 @@ final class Upload
         }
 
         ob_start();
-        require rex_path::addon('mcp_server', 'views/upload.php');
+        require rex_path::addon('content_mcp', 'views/upload.php');
         rex_response::sendContent(ob_get_clean() ?: '', 'text/html');
         exit;
     }

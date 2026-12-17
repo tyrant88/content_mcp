@@ -1,23 +1,32 @@
 <?php
 
-use McpServer\Endpoint;
-use McpServer\Preview;
-use McpServer\Tools;
-use McpServer\Upload;
+use ContentMcp\Endpoint;
+use ContentMcp\HistoryCronjob;
+use ContentMcp\Preview;
+use ContentMcp\Route;
+use ContentMcp\Tools;
+use ContentMcp\Upload;
+
+if (rex_addon::get('cronjob')->isAvailable() && !rex::isSafeMode()) {
+    rex_cronjob_manager::registerType(HistoryCronjob::class);
+}
 
 if (rex::isFrontend()) {
     // EARLY: vor dem maintenance-Addon, das den Aufruf sonst umleitet; dank „load: late“ trotzdem nach yrewrite
     rex_extension::register('PACKAGES_INCLUDED', static function () {
-        $addon = rex_addon::get('mcp_server');
-        if (Endpoint::matches()) {
-            (new Endpoint($addon))->handle();
+        $path = Route::current();
+        if (null === $path) {
+            return;
         }
 
-        $path = parse_url(rex_server('REQUEST_URI', 'string', ''), PHP_URL_PATH);
-        if (is_string($path) && str_starts_with($path, Upload::PATH)) {
+        $addon = rex_addon::get('content_mcp');
+        if ('' === $path) {
+            (new Endpoint($addon))->handle();
+        }
+        if (str_starts_with($path, Upload::PATH)) {
             (new Upload(new Tools($addon)))->handle(substr($path, strlen(Upload::PATH)));
         }
-        if (is_string($path) && str_starts_with($path, Preview::PATH)) {
+        if (str_starts_with($path, Preview::PATH)) {
             (new Preview(new Tools($addon)))->handle(substr($path, strlen(Preview::PATH)));
         }
     }, rex_extension::EARLY);
