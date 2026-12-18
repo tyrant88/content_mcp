@@ -40,7 +40,7 @@ Die Adresse steht auf der Seite „Zugänge“. Mit yrewrite lautet sie `https:/
 
 ### Claude
 
-Im Chat einen eigenen Connector mit der Adresse anlegen und als Request-Header `Authorization: Bearer` den Token eintragen. Im Team-Konto legt ihn ein Owner an, alle Mitglieder arbeiten dann mit demselben Token.
+Im Chat einen eigenen Connector mit der Adresse anlegen und als Request-Header `Authorization: Bearer` den Token eintragen. Das geht schon im kostenlosen Tarif, dort mit einem eigenen Connector. Im Team-Konto legt ihn ein Owner an, alle Mitglieder arbeiten dann mit demselben Token.
 
 Claude Code:
 
@@ -65,9 +65,13 @@ claude mcp add --transport http redaxo https://example.org/content-mcp --header 
 }
 ```
 
+### Mistral Le Chat
+
+Unter **Connectors** einen eigenen Connector mit der Adresse anlegen. Le Chat erkennt, dass der Server einen Bearer-Token erwartet; dort den Token eintragen. Das geht auch im kostenlosen Tarif.
+
 ### ChatGPT
 
-Der normale Dialog zum Verbinden bietet nur OAuth an, das geht also noch nicht. Als eigenes Plugin angelegt lässt sich ein Bearer-Token eintragen. Nutzen lässt sich der Connector erst ab dem Professional-Tarif.
+Eigene MCP-Server gibt es laut OpenAI nur in den Tarifen Business und Enterprise/Edu, im Web und angelegt von Admins. Der normale Dialog zum Verbinden bietet nur OAuth an, das geht also noch nicht. Als eigenes Plugin angelegt lässt sich ein Bearer-Token eintragen.
 
 ### Andere Programme
 
