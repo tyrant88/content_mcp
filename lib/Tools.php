@@ -47,7 +47,7 @@ final class Tools
             'Du arbeitest an der REDAXO-Website „' . rex::getServerName() . '“ (' . rex::getServer() . ').',
             'Eine Seite (Artikel) besteht aus Blöcken (Slices). Jeder Block gehört zu einem Modul, das seine Felder und sein Aussehen festlegt.',
             'Regeln:',
-            '- Baue Inhalte nur aus den vorhandenen Modulen. Neue Module, eigenes HTML, CSS oder Skripte sind nicht vorgesehen. Passt kein Modul, sag das, statt zu improvisieren.',
+            '- Baue Inhalte nur aus den vorhandenen Modulen. Neue Module, eigenes HTML, CSS oder Skripte sind nicht vorgesehen; Skripte und eingebettete fremde Seiten (iframe) lehnt der Server ab. Passt kein Modul, sag das, statt zu improvisieren.',
             '- Lies vor dem ersten Einsatz eines Moduls get_module und belege die Felder so wie in den Beispielblöcken (gleiche Feldnamen, gleiche Werteformate, gleiche HTML-Auszeichnung im Fließtext).',
             '- Wie ein Block aussieht (Abstand, Farbe, Ausrichtung, Spalten und so weiter), steuern die Einstellungen seines Moduls. Geht es darum, auch bei vorhandenen Blöcken, sieh zuerst in „fields“ von get_module nach und setze bei Auswahlfeldern nur Werte aus „options“. Ist der Wunsch nicht eindeutig, nenne der Person die Möglichkeiten mit ihren Bezeichnungen. Gibt es keine passende Einstellung, sag das.',
             '- Inhalte sind sprachspezifisch: Jede Sprache hat eigene Blöcke. Ändere nur die Sprache, um die es geht, und weise auf die anderen Sprachen hin.',
@@ -1394,6 +1394,7 @@ final class Tools
             } elseif (!is_string($value)) {
                 $value = strval($value);
             }
+            Script::check($field, $value);
 
             $values[$field] = match ($match[1]) {
                 'media' => $this->mediaValue($field, $value),

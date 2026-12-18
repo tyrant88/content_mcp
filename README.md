@@ -17,6 +17,7 @@ Die Verbindung läuft über das [Model Context Protocol](https://modelcontextpro
 ## Was sie nicht kann
 
 - Module, Templates, CSS oder Skripte ändern
+- JavaScript oder eingebettete fremde Seiten in Inhalte schreiben: Werte mit `<script>`, `<iframe>`, `<object>`, `<embed>`, Ereignis-Attributen wie `onclick` oder Adressen mit `javascript:` lehnt der Server ab, auch in Datentabellen
 - Seiten, Datensätze und Dateien löschen, die nicht über diesen Server angelegt wurden
 - Kategorien anlegen oder löschen
 - mehr als der REDAXO-Benutzer, unter dem sie arbeitet

@@ -311,7 +311,9 @@ final class DataTools
                 throw new ToolException('Das Feld ' . $name . ' steuert die Sichtbarkeit und lässt sich hier nicht setzen.');
             }
 
-            $dataset->setValue($name, $this->value($fields[$name], $value));
+            $value = $this->value($fields[$name], $value);
+            Script::check($name, $value);
+            $dataset->setValue($name, $value);
         }
 
         if (!$update) {
