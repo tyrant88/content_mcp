@@ -2,6 +2,7 @@ package: content_mcp
 version: '1.0.0'
 author: Norbert Micheel
 supportpage: https://github.com/tyrant88/content_mcp
+installer_ignore: ['.idea']
 # nach yrewrite laden: dessen PACKAGES_INCLUDED (EARLY) muss vor unserem laufen
 load: late
 
