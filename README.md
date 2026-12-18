@@ -65,6 +65,12 @@ claude mcp add --transport http redaxo https://example.org/content-mcp --header 
 }
 ```
 
+### ChatGPT
+
+Der normale Dialog zum Verbinden bietet nur OAuth an, das geht also noch nicht. Als eigenes Plugin angelegt lässt sich ein Bearer-Token eintragen. Nutzen lässt sich der Connector erst ab dem Professional-Tarif.
+
+### Andere Programme
+
 Programme, die nur OAuth anbieten, werden noch nicht unterstützt.
 
 ## Rechte
