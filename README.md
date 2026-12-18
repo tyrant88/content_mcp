@@ -7,7 +7,8 @@ Die Verbindung läuft über das [Model Context Protocol](https://modelcontextpro
 ## Was die KI kann
 
 - Seitenbaum, Seiten, Module und deren Einstellungen lesen
-- Seiten anlegen, Blöcke anlegen, ändern, verschieben und löschen
+- Seiten anlegen, wenn du das in den Einstellungen erlaubst
+- Blöcke anlegen, ändern, verschieben und löschen
 - Datensätze aus freigegebenen YForm-Tabellen lesen, anlegen und ändern
 - Bilder und PDF-Dateien in den Medienpool hochladen
 - Seiten und Datensätze online oder offline schalten, wenn du das in den Einstellungen erlaubst
@@ -79,7 +80,7 @@ Programme, die nur OAuth anbieten, werden noch nicht unterstützt.
 
 ## Rechte
 
-Ein Zugang arbeitet unter einem REDAXO-Benutzer, und dessen Rolle gilt wie im Backend: Kategorien, Sprachen, Module, Medienkategorien, YForm-Tabellen und die Rechte zum Anlegen, Löschen, Verschieben und Veröffentlichen. Wird der Benutzer gesperrt oder gelöscht, gilt auch der Zugang nicht mehr.
+Ein Zugang arbeitet unter einem REDAXO-Benutzer, und dessen Rolle gilt wie im Backend: Kategorien, Sprachen, Module, Medienkategorien, YForm-Tabellen und die Rechte zum Anlegen, Löschen, Verschieben und Veröffentlichen. Auch die Modulzuordnung im Template gilt: Blöcke entstehen nur in Inhaltsbereichen, die das Template hat, und nur mit Modulen, die es dort zulässt. Den Quelltext der Module sieht die KI wie im Backend nur bei Administratoren. Wird der Benutzer gesperrt oder gelöscht, gilt auch der Zugang nicht mehr.
 
 Zusätzlich gelten die Einstellungen des AddOns. Sie begrenzen alle Zugänge, auch die von Administratoren.
 

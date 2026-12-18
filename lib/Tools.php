@@ -56,6 +56,7 @@ final class Tools
             (new DataTools($this->addon, $this))->statusSwitchable()
                 ? '- Neue Seiten sind offline. Online oder offline stellst du eine Seite nur, wenn die Person es für genau diese Seite ausdrücklich verlangt. Schlage es nicht vor und tu es nie nebenbei. Der Status gilt pro Sprache.'
                 : '- Neue Seiten sind offline. Online stellen ist nicht deine Aufgabe, das macht die Entwicklung nach Prüfung.',
+            ...($this->articlesCreatable() ? [] : ['- Neue Seiten anzulegen ist auf dieser Website nicht freigegeben. Braucht es eine, sag der Person, dass sie im Backend angelegt werden muss.']),
             '- Nenne nach jeder Änderung den Vorschau-Link der Seite (preview_url), vollständig und unverändert.',
             '- Jede Änderung über diesen Server wird mit dem Stand davor gespeichert und lässt sich mit undo_change zurücknehmen, auch das Löschen. list_changes zeigt die bisherigen Änderungen, auch aus früheren Gesprächen und von anderen Personen („by“ nennt den Zugang). Änderungen eines anderen Zugangs nimmst du nur zurück, wenn die Person das ausdrücklich verlangt. Änderungen, die jemand im Backend gemacht hat, stehen dort nicht.',
             '- Sprich mit der Person ohne Technik: keine IDs und Feldnamen, außer sie fragt danach.',
@@ -85,6 +86,14 @@ final class Tools
 
         $data = new DataTools($this->addon, $this);
 
+        $create = [];
+        if ($this->articlesCreatable()) {
+            $create[] = $this->definition('create_article', 'Legt eine neue, leere Seite in einer Kategorie an. Sie ist offline und existiert in allen Sprachen.', [
+                'category_id' => ['type' => 'integer', 'description' => 'ID der Kategorie. Oberste Ebene einer Website: die category_id aus „websites“ in get_structure.'],
+                'name' => ['type' => 'string'],
+            ], ['category_id', 'name'], false);
+        }
+
         $status = [];
         if ($data->statusSwitchable()) {
             $status[] = $this->definition('set_article_status', 'Stellt eine Seite in einer Sprache online oder offline. Nur verwenden, wenn die Person das für genau diese Seite ausdrücklich verlangt – nie von dir aus und nie als Teil einer anderen Aufgabe.', [
@@ -112,7 +121,7 @@ final class Tools
                 'clang_id' => $clang,
             ], [], true),
             $this->definition('list_modules', 'Alle einsetzbaren Module mit ID, Name und Anzahl der Blöcke, die sie nutzen.', [], [], true),
-            $this->definition('get_module', 'Ein Modul im Detail. „fields“ sind die Felder der Eingabemaske, wie sie im Backend stehen: Bezeichnung, Gruppe, Art und bei Auswahlfeldern unter „options“ alle zulässigen Werte mit ihrer Bedeutung, also auch Einstellungen wie Abstand, Farbe oder Ausrichtung. „default“ ist die Vorauswahl im Backend. Hat ein Feld einen „path“, enthält es JSON; path ist die Stelle darin, eine Zahl steht für den laufenden Eintrag einer wiederholbaren Liste. Dazu Quelltext von Eingabe und Ausgabe und Beispielblöcke von der Website.', [
+            $this->definition('get_module', 'Ein Modul im Detail. „fields“ sind die Felder der Eingabemaske, wie sie im Backend stehen: Bezeichnung, Gruppe, Art und bei Auswahlfeldern unter „options“ alle zulässigen Werte mit ihrer Bedeutung, also auch Einstellungen wie Abstand, Farbe oder Ausrichtung. „default“ ist die Vorauswahl im Backend. Hat ein Feld einen „path“, enthält es JSON; path ist die Stelle darin, eine Zahl steht für den laufenden Eintrag einer wiederholbaren Liste. Dazu Beispielblöcke von der Website und, für Administratoren, der Quelltext von Eingabe und Ausgabe.', [
                 'module_id' => ['type' => 'integer'],
             ], ['module_id'], true),
             $this->definition('get_article', 'Eine Seite mit allen Blöcken in Reihenfolge: Modul, Feldwerte, Adresse und Vorschau-Link.', [
@@ -138,10 +147,7 @@ final class Tools
             $this->definition('delete_slice', 'Löscht einen Block. Nur auf Offline-Seiten.', [
                 'slice_id' => ['type' => 'integer'],
             ], ['slice_id'], false),
-            $this->definition('create_article', 'Legt eine neue, leere Seite in einer Kategorie an. Sie ist offline und existiert in allen Sprachen.', [
-                'category_id' => ['type' => 'integer', 'description' => 'ID der Kategorie. Oberste Ebene einer Website: die category_id aus „websites“ in get_structure.'],
-                'name' => ['type' => 'string'],
-            ], ['category_id', 'name'], false),
+            ...$create,
             $this->definition('delete_article', 'Löscht eine Seite samt Blöcken in allen Sprachen. Geht nur bei Seiten, die über diesen Server angelegt wurden; alle anderen lassen sich hier nicht löschen.', [
                 'article_id' => ['type' => 'integer'],
             ], ['article_id'], false),
@@ -335,15 +341,21 @@ final class Tools
         }
 
         $fields = ModuleForm::fields($module, $examples[0]['article_id'] ?? rex_article::getSiteStartArticleId(), $examples[0]['clang_id'] ?? rex_clang::getStartId());
+        $source = Access::moduleSource();
 
-        return [
+        $result = [
             'id' => $module['id'],
             'name' => $module['name'],
-            'fields' => $fields ?? 'Die Eingabemaske ließ sich nicht auslesen. Felder und Auswahlwerte ergeben sich aus „input“.',
-            'input' => $module['input'],
-            'output' => $module['output'],
-            'examples' => $examples,
+            'fields' => $fields ?? 'Die Eingabemaske ließ sich nicht auslesen. ' . ($source ? 'Felder und Auswahlwerte ergeben sich aus „input“.' : 'Richte dich nach den Beispielblöcken.'),
         ];
+        if ($source) {
+            // wie im Backend: den Quelltext sehen nur Administratoren
+            $result['input'] = $module['input'];
+            $result['output'] = $module['output'];
+        }
+        $result['examples'] = $examples;
+
+        return $result;
     }
 
     /**
@@ -410,6 +422,7 @@ final class Tools
         $slice = $this->slice($this->int($args, 'slice_id'));
         $article = $this->writableArticle($slice['article_id'], $slice['clang_id']);
         $this->module($slice['module_id']);
+        $this->requireTemplateModule($article, intval($slice['ctype_id']), intval($slice['module_id']));
         $values = $this->values($args);
 
         $before = $this->state($article->getId(), $article->getClangId());
@@ -470,6 +483,7 @@ final class Tools
         $article = $this->writableArticle($this->int($args, 'article_id'), $this->clang($args));
         $module = $this->module($this->int($args, 'module_id'));
         $ctypeId = isset($args['ctype_id']) ? $this->int($args, 'ctype_id') : 1;
+        $this->requireTemplateModule($article, $ctypeId, intval($module['id']));
         $data = $this->values($args);
 
         if (isset($args['after_slice_id'])) {
@@ -576,6 +590,10 @@ final class Tools
      */
     private function createArticle(array $args): array
     {
+        if (!$this->articlesCreatable()) {
+            throw new ToolException('Neue Seiten anzulegen ist auf dieser Website nicht freigegeben. Sie müssen im Backend angelegt werden.');
+        }
+
         $this->requireUser();
         $categoryId = $this->int($args, 'category_id');
         $name = is_string($args['name'] ?? null) ? trim($args['name']) : '';
@@ -679,6 +697,14 @@ final class Tools
         $this->log('set_article_status', ['article' => $article->getId(), 'clang' => $article->getClangId(), 'from' => $article->isOnline() ? 1 : 0, 'to' => $status]);
 
         return ['ok' => true, 'article_id' => $article->getId(), 'clang_id' => $article->getClangId(), 'online' => 1 === $status, 'change_id' => $changeId, 'url' => $this->url($article)];
+    }
+
+    /**
+     * Einstellung „Neue Seiten anlegen“, voreingestellt aus.
+     */
+    public function articlesCreatable(): bool
+    {
+        return 1 == $this->addon->getConfig('create_articles');
     }
 
     /**
@@ -1026,6 +1052,9 @@ final class Tools
         foreach ([...$insert, ...array_intersect_key($current, $update + array_flip($remove))] as $row) {
             $this->module($row['module_id']);
         }
+        foreach ([...$insert, ...array_intersect_key($current, $update)] as $row) {
+            $this->requireTemplateModule($article, intval($row['ctype_id']), intval($row['module_id']));
+        }
         History::requireNoConflict($conflicts, $force);
 
         foreach ($remove as $id) {
@@ -1300,6 +1329,24 @@ final class Tools
         }
 
         return is_array($blocked) && in_array($moduleId, array_map('intval', $blocked), true);
+    }
+
+    /**
+     * Wie im Backend: Den Inhaltsbereich gibt es im Template der Seite, und das Modul ist dort zugelassen.
+     */
+    private function requireTemplateModule(rex_article $article, int $ctypeId, int $moduleId): void
+    {
+        $attributes = rex_sql::factory()->getArray('SELECT attributes FROM ' . rex::getTable('template') . ' WHERE id = ?', [$article->getTemplateId()])[0]['attributes'] ?? null;
+        $attributes = is_string($attributes) ? json_decode($attributes, true) : null;
+        $attributes = is_array($attributes) ? $attributes : [];
+
+        // Inhaltsbereich 1 gibt es wie im Backend immer
+        if (1 !== $ctypeId && !array_key_exists($ctypeId, (array) ($attributes['ctype'] ?? []))) {
+            throw new ToolException('Den Inhaltsbereich ' . $ctypeId . ' gibt es im Template dieser Seite nicht. Welche es gibt, steht in get_article unter „ctypes“.');
+        }
+        if (!rex_template::hasModule($attributes, $ctypeId, $moduleId)) {
+            throw new ToolException('Das Modul ' . $moduleId . ' ist im Template dieser Seite für diesen Inhaltsbereich nicht zugelassen.');
+        }
     }
 
     /**

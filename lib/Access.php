@@ -42,6 +42,16 @@ final class Access
         return !$user || $user->getComplexPerm('modules')->hasPerm($moduleId);
     }
 
+    /**
+     * Quelltext von Modulen sehen im Backend nur Administratoren; Zugänge ohne Benutzer lesen alles.
+     */
+    public static function moduleSource(): bool
+    {
+        $user = self::user();
+
+        return !$user || $user->isAdmin();
+    }
+
     public static function mediaCategory(int $categoryId): bool
     {
         $user = self::user();

@@ -10,6 +10,20 @@ $select = $field->getSelect();
 $select->addOption($addon->i18n('online_edit_no'), 0);
 $select->addOption($addon->i18n('online_edit_yes'), 1);
 
+$field = $form->addSelectField('create_articles');
+$field->setLabel($addon->i18n('create_articles'));
+$field->setNotice($addon->i18n('create_articles_note'));
+$select = $field->getSelect();
+$select->addOption($addon->i18n('create_articles_no'), 0);
+$select->addOption($addon->i18n('create_articles_yes'), 1);
+
+$field = $form->addSelectField('status_switch');
+$field->setLabel($addon->i18n('status_switch'));
+$field->setNotice($addon->i18n('status_switch_note'));
+$select = $field->getSelect();
+$select->addOption($addon->i18n('status_switch_no'), 0);
+$select->addOption($addon->i18n('status_switch_yes'), 1);
+
 $field = $form->addSelectField('blocked_modules');
 $field->setLabel($addon->i18n('blocked_modules'));
 $field->setNotice($addon->i18n('blocked_modules_note'));
@@ -27,13 +41,6 @@ $field->setNotice($addon->i18n('preview_query_note'));
 $field = $form->addTextAreaField('yform_tables');
 $field->setLabel($addon->i18n('yform_tables'));
 $field->setNotice($addon->i18n('yform_tables_note'));
-
-$field = $form->addSelectField('status_switch');
-$field->setLabel($addon->i18n('status_switch'));
-$field->setNotice($addon->i18n('status_switch_note'));
-$select = $field->getSelect();
-$select->addOption($addon->i18n('status_switch_no'), 0);
-$select->addOption($addon->i18n('status_switch_yes'), 1);
 
 $fragment = new rex_fragment();
 $fragment->setVar('class', 'edit', false);

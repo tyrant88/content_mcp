@@ -1,5 +1,5 @@
 package: content_mcp
-version: '1.0.0-beta1'
+version: '1.0.0-beta2'
 author: Norbert Micheel
 supportpage: https://github.com/tyrant88/content_mcp
 # nach yrewrite laden: dessen PACKAGES_INCLUDED (EARLY) muss vor unserem laufen
