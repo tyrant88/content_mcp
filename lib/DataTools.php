@@ -114,7 +114,7 @@ final class DataTools
 
     public function statusSwitchable(): bool
     {
-        return 1 == $this->addon->getConfig('status_switch');
+        return !$this->tools->textsOnly() && 1 == $this->addon->getConfig('status_switch');
     }
 
     /**
@@ -312,7 +312,7 @@ final class DataTools
             }
 
             $value = $this->value($fields[$name], $value);
-            Script::check($name, $value);
+            Script::check($name, $value, $update ? $dataset->getValue($name) : null);
             $dataset->setValue($name, $value);
         }
 

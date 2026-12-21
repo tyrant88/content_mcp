@@ -1,5 +1,5 @@
 package: content_mcp
-version: '1.1.0'
+version: '1.2.0'
 author: Norbert Micheel
 supportpage: https://github.com/tyrant88/content_mcp
 installer_ignore: ['.idea']

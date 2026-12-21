@@ -47,12 +47,13 @@ final class Tools
             'Du arbeitest an der REDAXO-Website „' . rex::getServerName() . '“ (' . rex::getServer() . ').',
             'Eine Seite (Artikel) besteht aus Blöcken (Slices). Jeder Block gehört zu einem Modul, das seine Felder und sein Aussehen festlegt.',
             'Regeln:',
+            ...($this->textsOnly() ? ['- Auf dieser Website änderst du nur Texte, die es schon gibt. Einstellungen, Bilder, Links, Blöcke, Seiten und Datensätze bleiben, wie sie sind. In Fließtexten darfst du Absätze, Umbrüche, fett, kursiv und Listen setzen, alles andere HTML bleibt unverändert. Braucht es mehr, sag der Person, dass das im Backend gemacht werden muss.'] : []),
             '- Baue Inhalte nur aus den vorhandenen Modulen. Neue Module, eigenes HTML, CSS oder Skripte sind nicht vorgesehen; Skripte und eingebettete fremde Seiten (iframe) lehnt der Server ab. Passt kein Modul, sag das, statt zu improvisieren.',
             '- Lies vor dem ersten Einsatz eines Moduls get_module und belege die Felder so wie in den Beispielblöcken (gleiche Feldnamen, gleiche Werteformate, gleiche HTML-Auszeichnung im Fließtext).',
             '- Wie ein Block aussieht (Abstand, Farbe, Ausrichtung, Spalten und so weiter), steuern die Einstellungen seines Moduls. Geht es darum, auch bei vorhandenen Blöcken, sieh zuerst in „fields“ von get_module nach und setze bei Auswahlfeldern nur Werte aus „options“. Ist der Wunsch nicht eindeutig, nenne der Person die Möglichkeiten mit ihren Bezeichnungen. Gibt es keine passende Einstellung, sag das.',
             '- Inhalte sind sprachspezifisch: Jede Sprache hat eigene Blöcke. Ändere nur die Sprache, um die es geht, und weise auf die anderen Sprachen hin.',
             '- Texte, die dir die Person liefert, übernimmst du unverändert. Eigene Texte schreibst du nur, wenn sie darum bittet.',
-            '- Bilder und Dateien: nur Dateinamen verwenden, die es im Medienpool schon gibt (du siehst sie in vorhandenen Blöcken und in list_uploads). Neue Dateien der Person kommen über create_upload_link in den Medienpool: wenn möglich lädst du sie selbst hoch, sonst gibst du ihr den Link. Nur Dateien hochladen, die die Person dir gegeben hat.',
+            ...($this->textsOnly() ? [] : ['- Bilder und Dateien: nur Dateinamen verwenden, die es im Medienpool schon gibt (du siehst sie in vorhandenen Blöcken und in list_uploads). Neue Dateien der Person kommen über create_upload_link in den Medienpool: wenn möglich lädst du sie selbst hoch, sonst gibst du ihr den Link. Nur Dateien hochladen, die die Person dir gegeben hat.']),
             (new DataTools($this->addon, $this))->statusSwitchable()
                 ? '- Neue Seiten sind offline. Online oder offline stellst du eine Seite nur, wenn die Person es für genau diese Seite ausdrücklich verlangt. Schlage es nicht vor und tu es nie nebenbei. Der Status gilt pro Sprache.'
                 : '- Neue Seiten sind offline. Online stellen ist nicht deine Aufgabe, das macht die Entwicklung nach Prüfung.',
@@ -63,6 +64,11 @@ final class Tools
         ];
 
         if ([] !== (new DataTools($this->addon, $this))->tables()) {
+            if ($this->textsOnly()) {
+                $lines[] = '- Neben den Seiten gibt es Datentabellen (list_tables), zum Beispiel Produkte oder News. Du kannst sie nur lesen.';
+
+                return implode("\n", $lines);
+            }
             $lines[] = '- Neben den Seiten gibt es Datentabellen (list_tables), zum Beispiel Produkte oder News. Lies vor dem Anlegen get_table und richte dich nach den Beispieldatensätzen. Felder mit Endung _de/_en sind die Sprachfassungen im selben Datensatz; fülle alle Sprachen oder sag, welche fehlt.';
             $lines[] = (new DataTools($this->addon, $this))->statusSwitchable()
                 ? '- Neue Datensätze sind zunächst nicht sichtbar. Sichtbar oder unsichtbar schaltest du einen Datensatz nur, wenn die Person es für genau diesen Datensatz ausdrücklich verlangt. Schlage es nicht vor und tu es nie nebenbei.'
@@ -116,7 +122,7 @@ final class Tools
             ], ['change_id'], false),
         ];
 
-        return array_merge([
+        $definitions = array_merge([
             $this->definition('get_structure', 'Seitenbaum der Website: Sprachen, Kategorien und Artikel mit ID, Name, Online-Status und Adresse.', [
                 'clang_id' => $clang,
             ], [], true),
@@ -128,7 +134,7 @@ final class Tools
                 'article_id' => ['type' => 'integer'],
                 'clang_id' => $clang,
             ], ['article_id'], true),
-            $this->definition('update_slice', 'Ändert Felder eines vorhandenen Blocks. Nur die angegebenen Felder werden überschrieben, alle anderen bleiben.', [
+            $this->definition('update_slice', 'Ändert Felder eines vorhandenen Blocks. Nur die angegebenen Felder werden überschrieben, alle anderen bleiben.' . ($this->textsOnly() ? ' Es dürfen sich nur Texte ändern, die schon da sind; ein Feld mit JSON vollständig mitschicken.' : ''), [
                 'slice_id' => ['type' => 'integer'],
                 'values' => $values,
             ], ['slice_id', 'values'], false),
@@ -152,6 +158,13 @@ final class Tools
                 'article_id' => ['type' => 'integer'],
             ], ['article_id'], false),
         ], (new Upload($this))->definitions(), $history, $status, [] === $data->tables() ? [] : $data->definitions());
+
+        if ($this->textsOnly()) {
+            $definitions = array_values(array_filter($definitions, static fn (array $definition) => 'list_uploads' !== $definition['name']
+                && ($definition['annotations']['readOnlyHint'] || in_array($definition['name'], ['update_slice', 'undo_change'], true))));
+        }
+
+        return $definitions;
     }
 
     /**
@@ -159,6 +172,10 @@ final class Tools
      */
     public function call(string $name, array $args): mixed
     {
+        if ($this->textsOnly() && !in_array($name, array_column($this->definitions(), 'name'), true)) {
+            throw new ToolException('Auf dieser Website dürfen nur vorhandene Texte geändert werden, „' . $name . '“ ist nicht freigegeben.');
+        }
+
         return match ($name) {
             'get_structure' => $this->getStructure($args),
             'list_modules' => $this->listModules(),
@@ -421,9 +438,15 @@ final class Tools
         $this->requireUser();
         $slice = $this->slice($this->int($args, 'slice_id'));
         $article = $this->writableArticle($slice['article_id'], $slice['clang_id']);
-        $this->module($slice['module_id']);
+        $module = $this->module($slice['module_id']);
         $this->requireTemplateModule($article, intval($slice['ctype_id']), intval($slice['module_id']));
-        $values = $this->values($args);
+        $values = $this->values($args, $slice);
+        if ($this->textsOnly()) {
+            $textOnly = $this->textOnly($module, $article);
+            foreach ($values as $field => $value) {
+                $textOnly->check($field, $slice[$field], $value);
+            }
+        }
 
         $before = $this->state($article->getId(), $article->getClangId());
         $this->writeSlice($slice, $article, $values);
@@ -704,7 +727,28 @@ final class Tools
      */
     public function articlesCreatable(): bool
     {
-        return 1 == $this->addon->getConfig('create_articles');
+        return !$this->textsOnly() && 1 == $this->addon->getConfig('create_articles');
+    }
+
+    /**
+     * Umfang „nur Texte“: Die KI ändert vorhandene Texte in Blöcken, sonst nichts.
+     */
+    public function textsOnly(): bool
+    {
+        return 'texts' === $this->addon->getConfig('edit_scope');
+    }
+
+    /**
+     * @param array<string, mixed> $module
+     */
+    private function textOnly(array $module, rex_article $article): TextOnly
+    {
+        $fields = ModuleForm::fields($module, $article->getId(), $article->getClangId());
+        if (null === $fields) {
+            throw new ToolException('Die Eingabemaske dieses Moduls ließ sich nicht auslesen. Texte darin lassen sich nur im Backend ändern.');
+        }
+
+        return new TextOnly($fields);
     }
 
     /**
@@ -957,6 +1001,9 @@ final class Tools
         if (rex::getTable('media') === $entry['object_table']) {
             throw new ToolException('Gelöschte Dateien lassen sich nicht zurückholen, sie müssen neu hochgeladen werden.');
         }
+        if ($this->textsOnly() && (rex::getTable('article') !== $entry['object_table'] || null === $entry['state_after'])) {
+            throw new ToolException('Auf dieser Website lassen sich nur Textänderungen zurücknehmen.');
+        }
         $force = true === ($args['force'] ?? false);
 
         if (rex::getTable('article') !== $entry['object_table']) {
@@ -1054,6 +1101,17 @@ final class Tools
         }
         foreach ([...$insert, ...array_intersect_key($current, $update)] as $row) {
             $this->requireTemplateModule($article, intval($row['ctype_id']), intval($row['module_id']));
+        }
+        if ($this->textsOnly()) {
+            if (null !== $status || [] !== $remove || [] !== $insert || [] !== $order) {
+                throw new ToolException('Auf dieser Website lassen sich nur Textänderungen zurücknehmen.');
+            }
+            foreach ($update as $id => $values) {
+                $textOnly = $this->textOnly($this->module($current[$id]['module_id']), $article);
+                foreach ($values as $field => $value) {
+                    $textOnly->check($field, $value, $current[$id][$field]);
+                }
+            }
         }
         History::requireNoConflict($conflicts, $force);
 
@@ -1370,9 +1428,10 @@ final class Tools
 
     /**
      * @param array<mixed> $args
+     * @param array<string, mixed> $old bisheriger Block beim Ändern
      * @return array<string, string|int|null>
      */
-    private function values(array $args): array
+    private function values(array $args, array $old = []): array
     {
         $input = $args['values'] ?? null;
         if (!is_array($input) || [] === $input) {
@@ -1394,7 +1453,7 @@ final class Tools
             } elseif (!is_string($value)) {
                 $value = strval($value);
             }
-            Script::check($field, $value);
+            Script::check($field, $value, $old[$field] ?? null);
 
             $values[$field] = match ($match[1]) {
                 'media' => $this->mediaValue($field, $value),

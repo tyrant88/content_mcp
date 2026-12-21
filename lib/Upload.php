@@ -126,6 +126,9 @@ final class Upload
         if (intval($match[2]) < time()) {
             $this->respond($browser, rex_response::HTTP_FORBIDDEN, [], ['Dieser Upload-Link ist abgelaufen. Bitte im Chat einen neuen geben lassen.'], false);
         }
+        if ($this->tools->textsOnly()) {
+            $this->respond($browser, rex_response::HTTP_FORBIDDEN, [], ['Dateien hochzuladen ist auf dieser Website nicht freigegeben.'], false);
+        }
         if ('POST' !== rex_server('REQUEST_METHOD', 'string', '')) {
             $this->respond($browser, rex_response::HTTP_OK, [], [], true);
         }

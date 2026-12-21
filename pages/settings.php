@@ -4,6 +4,13 @@ $addon = rex_addon::get('content_mcp');
 
 $form = rex_config_form::factory('content_mcp');
 
+$field = $form->addSelectField('edit_scope');
+$field->setLabel($addon->i18n('edit_scope'));
+$field->setNotice($addon->i18n('edit_scope_note'));
+$select = $field->getSelect();
+$select->addOption($addon->i18n('edit_scope_all'), '');
+$select->addOption($addon->i18n('edit_scope_texts'), 'texts');
+
 $field = $form->addSelectField('online_edit');
 $field->setLabel($addon->i18n('online_edit'));
 $select = $field->getSelect();

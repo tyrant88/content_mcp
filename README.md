@@ -17,7 +17,7 @@ Die Verbindung läuft über das [Model Context Protocol](https://modelcontextpro
 ## Was sie nicht kann
 
 - Module, Templates, CSS oder Skripte ändern
-- JavaScript oder eingebettete fremde Seiten in Inhalte schreiben: Werte mit `<script>`, `<iframe>`, `<object>`, `<embed>`, Ereignis-Attributen wie `onclick` oder Adressen mit `javascript:` lehnt der Server ab, auch in Datentabellen
+- JavaScript oder eingebettete fremde Seiten in Inhalte schreiben: Werte mit `<script>`, `<iframe>`, `<object>`, `<embed>`, Ereignis-Attributen wie `onclick` oder Adressen mit `javascript:` lehnt der Server ab, auch in Datentabellen. Was schon da ist, zum Beispiel ein im Backend eingebettetes Video, bleibt erhalten
 - Seiten, Datensätze und Dateien löschen, die nicht über diesen Server angelegt wurden
 - Kategorien anlegen oder löschen
 - mehr als der REDAXO-Benutzer, unter dem sie arbeitet
@@ -88,6 +88,14 @@ Zusätzlich gelten die Einstellungen des AddOns. Sie begrenzen alle Zugänge, au
 Ein Zugang **ohne Benutzer kann nur lesen**, sieht aber alle Seiten (auch offline), den Quelltext der nicht gesperrten Module und alle freigegebenen Tabellen. Gib einen solchen Token nicht an Außenstehende.
 
 **Wichtig:** Was die KI liest, geht an den Anbieter des Programms, mit dem du arbeitest. Gib keine Tabellen mit personenbezogenen Daten frei.
+
+## Nur Texte ändern
+
+Unter **Einstellungen > Umfang der Bearbeitung** lässt sich die KI auf vorhandene Texte in Blöcken beschränken. Sie kann dann weiterhin alles lesen, eigene Textänderungen zurücknehmen und Vorschau-Links nennen. Gesperrt sind Auswahlfelder, Bilder, Dateien und Links, das Anlegen, Verschieben und Löschen von Blöcken, Einträge in wiederholbaren Listen, Seiten, Status, Uploads und Änderungen in Datentabellen. Leere Felder bleiben leer.
+
+In Fließtexten darf sie Absätze, Umbrüche, fett, kursiv und Listen setzen. Überschriften, Links, Bilder, Tabellen und Klassen im HTML müssen gleich bleiben, nur der Text darin darf sich ändern.
+
+Was ein Textfeld ist, liest das AddOn aus der Eingabemaske des Moduls. Adressen und Dateinamen in Textfeldern erkennt es und sperrt sie. Andere technische Angaben in normalen Textfeldern, etwa eine CSS-Klasse oder ein Sprungziel, hält es für Text.
 
 ## Datentabellen
 
