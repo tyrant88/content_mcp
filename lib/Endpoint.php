@@ -64,9 +64,19 @@ final class Endpoint
         }
 
         $token = Token::authenticate(trim(substr($header, 7)));
-        $token?->activate();
+        if (null === $token) {
+            return false;
+        }
 
-        return null !== $token;
+        $ip = rex_server('REMOTE_ADDR', 'string', '');
+        if (!$token->allowsIp($ip)) {
+            (new Tools($this->addon))->log('denied', ['ip' => $ip], $token);
+
+            return false;
+        }
+        $token->activate(rawurldecode(rex_server('HTTP_X_PYLON_ACTOR', 'string', '')));
+
+        return true;
     }
 
     /**

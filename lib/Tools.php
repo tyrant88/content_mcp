@@ -1548,12 +1548,12 @@ final class Tools
     /**
      * @param array<string, mixed> $detail
      */
-    public function log(string $tool, array $detail): void
+    public function log(string $tool, array $detail, ?Token $token = null): void
     {
         rex_log_file::factory(self::logPath(), 2_000_000)->add([
             $tool,
             json_encode($detail, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-            Token::current()->name,
+            ($token ?? Token::current())->label(),
         ]);
     }
 }

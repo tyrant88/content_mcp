@@ -9,6 +9,9 @@ $csrfToken = rex_csrf_token::factory('content_mcp_token');
 $func = rex_request('func', 'string');
 $name = trim(rex_post('name', 'string'));
 $login = rex_post('user', 'string');
+$relay = 1 === rex_post('relay', 'int');
+$ips = Token::splitIps(rex_post('ips', 'string'));
+$invalidIps = array_filter($ips, static fn (string $ip) => !Token::isIp($ip));
 
 if (in_array($func, ['create', 'delete'], true) && !$csrfToken->isValid()) {
     echo rex_view::error(rex_i18n::msg('csrf_token_invalid'));
@@ -21,9 +24,12 @@ if (in_array($func, ['create', 'delete'], true) && !$csrfToken->isValid()) {
     if ('' === $name) {
         echo rex_view::error($addon->i18n('token_name_missing'));
         $func = 'add';
+    } elseif ([] !== $invalidIps || mb_strlen(implode(', ', $ips)) > 255) {
+        echo rex_view::error($addon->i18n('token_ips_invalid', implode(', ', $invalidIps ?: $ips)));
+        $func = 'add';
     } else {
-        $token = Token::create($name, $login);
-        echo rex_view::success($addon->i18n('token_created', $name) . '<br><code>' . rex_escape($token) . '</code>');
+        $token = Token::create($name, $login, $relay, implode(', ', $ips));
+        echo rex_view::success($addon->i18n('token_created', $name) . '<br><code id="content-mcp-token">' . rex_escape($token) . '</code><br><clipboard-copy for="content-mcp-token" class="btn btn-copy btn-primary">' . rex_i18n::msg('copy_to_clipboard') . '</clipboard-copy>');
         $func = '';
     }
 }
@@ -40,6 +46,15 @@ if ('add' === $func) {
     }
     $select->setSelected($login);
 
+    $type = new rex_select();
+    $type->setName('relay');
+    $type->setId('content-mcp-token-relay');
+    $type->setAttribute('class', 'form-control');
+    $type->setSize(1);
+    $type->addOption($addon->i18n('token_relay_no'), 0);
+    $type->addOption($addon->i18n('token_relay_yes'), 1);
+    $type->setSelected($relay ? 1 : 0);
+
     $fragment = new rex_fragment();
     $fragment->setVar('elements', [
         [
@@ -51,6 +66,16 @@ if ('add' === $func) {
             'label' => '<label for="content-mcp-token-user">' . $addon->i18n('user') . '</label>',
             'field' => $select->get(),
             'note' => $addon->i18n('user_note'),
+        ],
+        [
+            'label' => '<label for="content-mcp-token-relay">' . $addon->i18n('token_relay') . '</label>',
+            'field' => $type->get(),
+            'note' => $addon->i18n('token_relay_note'),
+        ],
+        [
+            'label' => '<label for="content-mcp-token-ips">' . $addon->i18n('token_ips') . '</label>',
+            'field' => '<input class="form-control" type="text" id="content-mcp-token-ips" name="ips" value="' . rex_escape(implode(', ', $ips)) . '" maxlength="255">',
+            'note' => $addon->i18n('token_ips_note'),
         ],
     ], false);
     $body = $fragment->parse('core/form/form.php');
@@ -78,7 +103,7 @@ $fragment->setVar('title', $addon->i18n('endpoint'));
 $fragment->setVar('body', '<p><code>' . rex_escape(Route::url()) . '</code></p><p>' . $addon->i18n('endpoint_note') . '</p>', false);
 echo $fragment->parse('core/page/section.php');
 
-$list = rex_list::factory('SELECT id, name, user, createdate, lastused FROM ' . Token::table() . ' ORDER BY name, id', 50, 'content_mcp_token');
+$list = rex_list::factory('SELECT id, name, user, relay, ips, createdate, lastused FROM ' . Token::table() . ' ORDER BY name, id', 50, 'content_mcp_token');
 $list->addTableAttribute('class', 'table-striped table-hover');
 $list->setNoRowsMessage($addon->i18n('token_none'));
 
@@ -97,6 +122,10 @@ $list->setColumnFormat('user', 'custom', static function () use ($list, $addon) 
 
     return $user && 1 == $user->getValue('status') ? rex_escape($login) : $addon->i18n('token_user_locked', $login);
 });
+$list->setColumnLabel('relay', $addon->i18n('token_relay'));
+$list->setColumnFormat('relay', 'custom', static fn () => 1 == $list->getValue('relay') ? $addon->i18n('token_relay_yes_short') : $addon->i18n('token_relay_no'));
+$list->setColumnLabel('ips', $addon->i18n('token_ips'));
+$list->setColumnFormat('ips', 'custom', static fn () => '' === $list->getValue('ips') ? $addon->i18n('token_ips_all') : rex_escape($list->getValue('ips')));
 $list->setColumnLabel('createdate', $addon->i18n('token_createdate'));
 $list->setColumnFormat('createdate', 'intlDateTime');
 $list->setColumnLabel('lastused', $addon->i18n('token_lastused'));

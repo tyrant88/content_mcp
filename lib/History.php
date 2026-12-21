@@ -22,7 +22,7 @@ final class History
         $sql->setTable(self::table());
         $sql->setValue('createdate', rex_sql::datetime());
         $sql->setValue('user', rex::requireUser()->getLogin());
-        $sql->setValue('token_name', Token::current()->name);
+        $sql->setValue('token_name', Token::current()->label());
         $sql->setValue('tool', $tool);
         $sql->setValue('object_table', $table);
         $sql->setValue('object_id', $objectId);

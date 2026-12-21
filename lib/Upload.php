@@ -54,7 +54,9 @@ final class Upload
 
         $token = Token::current();
         $expires = time() + self::VALID_MINUTES * 60;
-        $url = Route::url(self::PATH . $token->id . '-' . $expires . '-' . $token->sign('upload|' . $expires));
+        // die Person mitgeben, denn der Aufruf der Adresse kommt direkt aus ihrem Browser
+        $actor = '' === $token->actor() ? '' : '-' . bin2hex($token->actor());
+        $url = Route::url(self::PATH . $token->id . '-' . $expires . '-' . $token->sign('upload|' . $expires . $actor) . $actor);
 
         return [
             'url' => $url,
@@ -119,8 +121,9 @@ final class Upload
     {
         $browser = str_contains(rex_server('HTTP_ACCEPT', 'string', ''), 'text/html');
 
-        $token = 1 === preg_match('/^(\d{1,10})-(\d{1,12})-([0-9a-f]{64})$/', $key, $match) ? Token::get(intval($match[1])) : null;
-        if (!$token || !hash_equals($token->sign('upload|' . $match[2]), $match[3])) {
+        $token = 1 === preg_match('/^(\d{1,10})-(\d{1,12})-([0-9a-f]{64})(-(?:[0-9a-f]{2})+)?$/', $key, $match) ? Token::get(intval($match[1])) : null;
+        $actor = $match[4] ?? '';
+        if (!$token || !hash_equals($token->sign('upload|' . $match[2] . $actor), $match[3])) {
             $this->respond($browser, rex_response::HTTP_FORBIDDEN, [], ['Dieser Upload-Link ist ungültig.'], false);
         }
         if (intval($match[2]) < time()) {
@@ -133,7 +136,7 @@ final class Upload
             $this->respond($browser, rex_response::HTTP_OK, [], [], true);
         }
 
-        $token->activate();
+        $token->activate(strval(hex2bin(substr($actor, 1))));
         $uploaded = [];
         $errors = [];
         try {

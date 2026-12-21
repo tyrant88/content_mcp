@@ -79,6 +79,12 @@ Eigene MCP-Server gibt es laut OpenAI nur in den Tarifen Business und Enterprise
 
 Programme, die nur OAuth anbieten, werden noch nicht unterstützt.
 
+## Zentraler Server
+
+Arbeitet ein zentraler Server wie Pylon für mehrere Personen, lege für ihn einen eigenen Zugang mit der Art **„zentraler Server“** an. Er schickt im Header `X-Pylon-Actor` den Namen der Person mit (UTF-8, URL-kodiert). Verlauf und Protokoll nennen dann zum Beispiel „Kim (über Pylon)“. Bei allen anderen Zugängen bleibt der Header ohne Wirkung. Die Rechte sind für alle Personen dieselben: die des REDAXO-Benutzers, der beim Zugang eingestellt ist.
+
+Unter **IP-Adressen** lässt sich ein Zugang auf den Server beschränken, der ihn benutzt. Ein gestohlener Token ist dann von anderswo wertlos. Geprüft wird die Adresse, von der die Verbindung kommt. Steht die Website hinter einem Proxy wie Cloudflare, ist das die Adresse des Proxys, wenn der Webserver sie nicht selbst umsetzt. Vorschau- und Upload-Links öffnen die Personen selbst, für sie gilt die Beschränkung nicht.
+
 ## Rechte
 
 Ein Zugang arbeitet unter einem REDAXO-Benutzer, und dessen Rolle gilt wie im Backend: Kategorien, Sprachen, Module, Medienkategorien, YForm-Tabellen und die Rechte zum Anlegen, Löschen, Verschieben und Veröffentlichen. Auch die Modulzuordnung im Template gilt: Blöcke entstehen nur in Inhaltsbereichen, die das Template hat, und nur mit Modulen, die es dort zulässt. Den Quelltext der Module sieht die KI wie im Backend nur bei Administratoren. Wird der Benutzer gesperrt oder gelöscht, gilt auch der Zugang nicht mehr.

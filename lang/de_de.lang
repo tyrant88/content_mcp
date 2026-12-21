@@ -10,6 +10,15 @@ content_mcp_token_name_missing = Bitte eine Bezeichnung angeben.
 content_mcp_token_created = Der Token für „{0}“. Er wird nur jetzt angezeigt, bitte gleich in den Connector übernehmen:
 content_mcp_token_deleted = Der Zugang wurde gelöscht.
 content_mcp_token_delete_confirm = Zugang löschen? Der Connector damit funktioniert dann sofort nicht mehr.
+content_mcp_token_relay = Art
+content_mcp_token_relay_no = Person oder Programm
+content_mcp_token_relay_yes = zentraler Server (Pylon), der für mehrere Personen arbeitet
+content_mcp_token_relay_yes_short = zentraler Server
+content_mcp_token_relay_note = Ein zentraler Server schickt bei jedem Aufruf mit, für wen er arbeitet. Im Verlauf steht dann diese Person. Nur für Server wählen, denen du diese Angabe glaubst.
+content_mcp_token_ips = IP-Adressen
+content_mcp_token_ips_all = alle
+content_mcp_token_ips_note = Der Zugang gilt nur von hier, z. B. 192.0.2.10 oder 192.0.2.0/24, mehrere mit Komma. Leer = von überall. Nur für Server mit fester Adresse sinnvoll; bei einem zentralen Server dringend empfohlen.
+content_mcp_token_ips_invalid = Die IP-Adressen sind ungültig: {0}
 content_mcp_token_createdate = Angelegt
 content_mcp_token_lastused = Zuletzt benutzt
 content_mcp_token_never = noch nie
