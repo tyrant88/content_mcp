@@ -80,6 +80,17 @@ Eigene MCP-Server gibt es laut OpenAI nur in den Tarifen Business und Enterprise
 
 Programme, die nur OAuth anbieten, werden noch nicht unterstützt.
 
+### Der Token wird abgelehnt (401)
+
+Manche Hoster geben den Header `Authorization` nicht an PHP weiter, zum Beispiel bei PHP über CGI oder FastCGI. Dann lehnt der Server auch einen richtigen Token ab, und in der Liste der Zugänge steht keine letzte Nutzung. Abhilfe schafft diese Regel in der `.htaccess`, direkt nach `RewriteEngine On`:
+
+```apache
+RewriteCond %{HTTP:Authorization} .
+RewriteRule ^ - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+```
+
+Trage außerdem die Adresse ein, unter der die Website ohne Umleitung antwortet, also je nach Website mit oder ohne `www`. Beim Umleiten kann der Token verloren gehen.
+
 ## Zentraler Server
 
 Arbeitet ein zentraler Server wie Pylon für mehrere Personen, lege für ihn einen eigenen Zugang mit der Art **„zentraler Server“** an. Er schickt im Header `X-Pylon-Actor` den Namen der Person mit (UTF-8, URL-kodiert). Verlauf und Protokoll nennen dann zum Beispiel „Kim (über Pylon)“. Bei allen anderen Zugängen bleibt der Header ohne Wirkung. Die Rechte sind für alle Personen dieselben: die des REDAXO-Benutzers, der beim Zugang eingestellt ist.
