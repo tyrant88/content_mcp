@@ -290,6 +290,7 @@ final class DataTools
                 throw new ToolException('Den Datensatz ' . $id . ' gibt es in ' . $tableName . ' nicht.');
             }
             $before = $this->state($tableName, $id);
+            $this->requireEditable($tableName, $before ?? []);
         } else {
             $before = null;
             $dataset = rex_yform_manager_dataset::create($tableName);
@@ -515,7 +516,11 @@ final class DataTools
             $dataset = rex_yform_manager_dataset::get($id, $tableName);
             $conflicts = [];
             $open = false;
-            foreach ($this->changedFields($table, $before, $after) as $name) {
+            $names = $this->changedFields($table, $before, $after);
+            if ([] !== array_diff($names, array_keys($defaults))) {
+                $this->requireEditable($tableName, $current);
+            }
+            foreach ($names as $name) {
                 if (isset($defaults[$name]) && !$this->statusSwitchable()) {
                     throw new ToolException('Die Sichtbarkeit zu schalten ist hier nicht freigegeben.');
                 }
@@ -579,6 +584,28 @@ final class DataTools
         $this->tools->log('delete_dataset', ['table' => $tableName, 'id' => $id]);
 
         return ['ok' => true, 'table' => $tableName, 'id' => $id, 'deleted' => true, 'change_id' => $changeId];
+    }
+
+    /**
+     * Online ist ein Datensatz, dessen Sichtbarkeitsfeld nicht auf der Vorgabe für neue Datensätze steht.
+     * Ohne Vorgabe lässt sich das nicht erkennen, dann gilt jeder als online.
+     *
+     * @param array<string, mixed> $row
+     */
+    private function requireEditable(string $tableName, array $row): void
+    {
+        if ($this->tools->onlineEditable()) {
+            return;
+        }
+
+        $defaults = $this->tables()[$tableName];
+        $name = array_key_first($defaults);
+        if (null === $name) {
+            throw new ToolException('Bei dieser Tabelle ist nicht erkennbar, ob ein Datensatz online ist. Vorhandene Datensätze dürfen deshalb auf dieser Website nicht geändert werden.');
+        }
+        if (!History::same($row[$name] ?? null, $defaults[$name])) {
+            throw new ToolException('Der Datensatz ist online. Online-Inhalte dürfen auf dieser Website nicht geändert werden, nur Datensätze, die noch nicht sichtbar sind.');
+        }
     }
 
     private function nextPrio(string $tableName, rex_yform_manager_field $field): int

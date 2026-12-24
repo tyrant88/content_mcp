@@ -9,6 +9,7 @@ Die Verbindung läuft über das [Model Context Protocol](https://modelcontextpro
 - Seitenbaum, Seiten, Module und deren Einstellungen lesen
 - Seiten anlegen, wenn du das in den Einstellungen erlaubst
 - Blöcke anlegen, ändern, verschieben und löschen
+- freigegebene Metafelder von Seiten lesen und ändern, zum Beispiel Datum oder Vorschaubild
 - Datensätze aus freigegebenen YForm-Tabellen lesen, anlegen und ändern
 - Bilder und PDF-Dateien in den Medienpool hochladen
 - Seiten und Datensätze online oder offline schalten, wenn du das in den Einstellungen erlaubst
@@ -102,6 +103,14 @@ Unter **Einstellungen > Umfang der Bearbeitung** lässt sich die KI auf vorhande
 In Fließtexten darf sie Absätze, Umbrüche, fett, kursiv und Listen setzen. Überschriften, Links, Bilder, Tabellen und Klassen im HTML müssen gleich bleiben, nur der Text darin darf sich ändern.
 
 Was ein Textfeld ist, liest das AddOn aus der Eingabemaske des Moduls. Adressen und Dateinamen in Textfeldern erkennt es und sperrt sie. Andere technische Angaben in normalen Textfeldern, etwa eine CSS-Klasse oder ein Sprungziel, hält es für Text.
+
+## Online-Inhalte
+
+Steht **Einstellungen > Online-Inhalte ändern** auf „nein“, ändert die KI nur, was offline ist. Das gilt für Seiten und für Datensätze. Ein Datensatz ist offline, solange sein Sichtbarkeitsfeld den Wert aus der Vorgabe `feld=wert` hat (siehe Datentabellen). Hat eine Tabelle keine Vorgabe, gilt jeder vorhandene Datensatz als online.
+
+## Metafelder
+
+Unter **Einstellungen > Freigegebene Metafelder** legst du fest, welche Metafelder von Seiten (`art_…`) die KI sieht und ändern darf. Ohne Auswahl sind es keine. Wie im Backend gelten Beschränkungen eines Feldes auf Kategorien, Templates und Rechte. Metafelder von Kategorien und Medien sind nicht dabei.
 
 ## Datentabellen
 

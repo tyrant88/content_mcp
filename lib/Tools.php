@@ -58,6 +58,7 @@ final class Tools
                 ? '- Neue Seiten sind offline. Online oder offline stellst du eine Seite nur, wenn die Person es für genau diese Seite ausdrücklich verlangt. Schlage es nicht vor und tu es nie nebenbei. Der Status gilt pro Sprache.'
                 : '- Neue Seiten sind offline. Online stellen ist nicht deine Aufgabe, das macht die Entwicklung nach Prüfung.',
             ...($this->articlesCreatable() ? [] : ['- Neue Seiten anzulegen ist auf dieser Website nicht freigegeben. Braucht es eine, sag der Person, dass sie im Backend angelegt werden muss.']),
+            ...($this->metaFields()->enabled() ? ['- Angaben zur Seite als Ganzes, etwa Datum, Ort oder Vorschaubild, stehen in Metafeldern: get_article zeigt sie unter „meta“, bei Auswahlfeldern mit den zulässigen Werten.' . ($this->textsOnly() ? ' Du kannst sie nur lesen.' : ' Ändern mit set_article_meta. Sieh dir vor dem Ausfüllen eine ähnliche Seite an und schreib die Angaben in derselben Form. Fehlt der Person eine Angabe, frag nach, statt sie zu erfinden.')] : []),
             '- Nenne nach jeder Änderung den Vorschau-Link der Seite (preview_url), vollständig und unverändert.',
             '- Jede Änderung über diesen Server wird mit dem Stand davor gespeichert und lässt sich mit undo_change zurücknehmen, auch das Löschen. list_changes zeigt die bisherigen Änderungen, auch aus früheren Gesprächen und von anderen Personen („by“ nennt den Zugang). Änderungen eines anderen Zugangs nimmst du nur zurück, wenn die Person das ausdrücklich verlangt. Änderungen, die jemand im Backend gemacht hat, stehen dort nicht.',
             '- Sprich mit der Person ohne Technik: keine IDs und Feldnamen, außer sie fragt danach.',
@@ -100,6 +101,19 @@ final class Tools
             ], ['category_id', 'name'], false);
         }
 
+        $meta = [];
+        if ($this->metaFields()->enabled()) {
+            $meta[] = $this->definition('set_article_meta', 'Setzt Metafelder einer Seite in einer Sprache. Nur die angegebenen Felder werden überschrieben, alle anderen bleiben. Welche Felder es auf der Seite gibt, zeigt get_article unter „meta“.', [
+                'article_id' => ['type' => 'integer'],
+                'clang_id' => $clang,
+                'values' => [
+                    'type' => 'object',
+                    'description' => 'Neue Werte, Schlüssel ist „field“ aus „meta“. Auswahlfelder: ein Wert aus „options“, bei „multiple“ eine Liste. media = Dateiname aus dem Medienpool, link = Artikel-ID, Listen kommagetrennt. Leerer Text leert das Feld.',
+                    'additionalProperties' => true,
+                ],
+            ], ['article_id', 'values'], false);
+        }
+
         $status = [];
         if ($data->statusSwitchable()) {
             $status[] = $this->definition('set_article_status', 'Stellt eine Seite in einer Sprache online oder offline. Nur verwenden, wenn die Person das für genau diese Seite ausdrücklich verlangt – nie von dir aus und nie als Teil einer anderen Aufgabe.', [
@@ -130,7 +144,7 @@ final class Tools
             $this->definition('get_module', 'Ein Modul im Detail. „fields“ sind die Felder der Eingabemaske, wie sie im Backend stehen: Bezeichnung, Gruppe, Art und bei Auswahlfeldern unter „options“ alle zulässigen Werte mit ihrer Bedeutung, also auch Einstellungen wie Abstand, Farbe oder Ausrichtung. „default“ ist die Vorauswahl im Backend. Hat ein Feld einen „path“, enthält es JSON; path ist die Stelle darin, eine Zahl steht für den laufenden Eintrag einer wiederholbaren Liste. Dazu Beispielblöcke von der Website und, für Administratoren, der Quelltext von Eingabe und Ausgabe.', [
                 'module_id' => ['type' => 'integer'],
             ], ['module_id'], true),
-            $this->definition('get_article', 'Eine Seite mit allen Blöcken in Reihenfolge: Modul, Feldwerte, Adresse und Vorschau-Link.', [
+            $this->definition('get_article', 'Eine Seite mit allen Blöcken in Reihenfolge: Modul, Feldwerte, Adresse und Vorschau-Link, dazu unter „meta“ die freigegebenen Metafelder.', [
                 'article_id' => ['type' => 'integer'],
                 'clang_id' => $clang,
             ], ['article_id'], true),
@@ -138,14 +152,14 @@ final class Tools
                 'slice_id' => ['type' => 'integer'],
                 'values' => $values,
             ], ['slice_id', 'values'], false),
-            $this->definition('add_slice', 'Legt einen neuen Block aus einem vorhandenen Modul auf einer Seite an.', [
+            $this->definition('add_slice', 'Legt einen neuen Block aus einem vorhandenen Modul auf einer Seite an. Bei Modulen, die ohne Eingaben auskommen, kann values fehlen.', [
                 'article_id' => ['type' => 'integer'],
                 'clang_id' => $clang,
                 'module_id' => ['type' => 'integer'],
                 'ctype_id' => ['type' => 'integer', 'description' => 'Inhaltsbereich der Seite, siehe get_article. Standard 1.'],
                 'after_slice_id' => ['type' => 'integer', 'description' => 'Der neue Block kommt direkt hinter diesen Block. 0 = an den Anfang. Ohne Angabe ans Ende.'],
                 'values' => $values,
-            ], ['article_id', 'module_id', 'values'], false),
+            ], ['article_id', 'module_id'], false),
             $this->definition('move_slice', 'Verschiebt einen Block um eine Position nach oben oder unten.', [
                 'slice_id' => ['type' => 'integer'],
                 'direction' => ['type' => 'string', 'enum' => ['up', 'down']],
@@ -154,6 +168,7 @@ final class Tools
                 'slice_id' => ['type' => 'integer'],
             ], ['slice_id'], false),
             ...$create,
+            ...$meta,
             $this->definition('delete_article', 'Löscht eine Seite samt Blöcken in allen Sprachen. Geht nur bei Seiten, die über diesen Server angelegt wurden; alle anderen lassen sich hier nicht löschen.', [
                 'article_id' => ['type' => 'integer'],
             ], ['article_id'], false),
@@ -186,6 +201,7 @@ final class Tools
             'move_slice' => $this->moveSlice($args),
             'delete_slice' => $this->deleteSlice($args),
             'create_article' => $this->createArticle($args),
+            'set_article_meta' => $this->setArticleMeta($args),
             'delete_article' => $this->deleteArticle($args),
             'set_article_status' => $this->setArticleStatus($args),
             'list_changes' => $this->listChanges($args),
@@ -422,6 +438,7 @@ final class Tools
             'category_id' => $article->getCategoryId(),
             'url' => $this->url($article),
             'preview_url' => $this->previewUrl($article),
+            ...($this->metaFields()->enabled() ? ['meta' => $this->metaFields()->read($article)] : []),
             'ctypes' => [] === $ctypes ? [1 => 'Standard'] : $ctypes,
             'slices' => $slices,
         ];
@@ -507,7 +524,8 @@ final class Tools
         $module = $this->module($this->int($args, 'module_id'));
         $ctypeId = isset($args['ctype_id']) ? $this->int($args, 'ctype_id') : 1;
         $this->requireTemplateModule($article, $ctypeId, intval($module['id']));
-        $data = $this->values($args);
+        // manche Module zeigen nur etwas an und haben nichts einzugeben
+        $data = [] === ($args['values'] ?? []) ? [] : $this->values($args);
 
         if (isset($args['after_slice_id'])) {
             $afterId = $this->int($args, 'after_slice_id');
@@ -638,7 +656,7 @@ final class Tools
         });
 
         try {
-            rex_article_service::addArticle(['name' => $name, 'category_id' => $categoryId, 'priority' => 10000, 'template_id' => 0]);
+            rex_article_service::addArticle(['name' => $name, 'category_id' => $categoryId, 'priority' => 10000, 'template_id' => $this->templateId($categoryId)]);
         } catch (rex_api_exception $e) {
             throw new ToolException($e->getMessage());
         }
@@ -659,6 +677,69 @@ final class Tools
             'note' => 'Die Seite ist offline und existiert in allen Sprachen, noch ohne Blöcke.',
             'preview_url' => $this->previewUrl($article),
         ];
+    }
+
+    /**
+     * Wie die Vorauswahl im Backend: das Template der Kategorie, sonst das Standard-Template.
+     * Ist es dort nicht zugelassen, nimmt rex_article_service das erste erlaubte.
+     */
+    private function templateId(int $categoryId): int
+    {
+        $templateId = intval(rex_category::get($categoryId, rex_clang::getStartId())?->getTemplateId());
+
+        return isset(rex_template::getTemplatesForCategory($categoryId)[$templateId]) ? $templateId : intval(rex_template::getDefaultId());
+    }
+
+    /**
+     * @param array<mixed> $args
+     * @return array<string, mixed>
+     */
+    private function setArticleMeta(array $args): array
+    {
+        if (!$this->metaFields()->enabled()) {
+            throw new ToolException('Auf dieser Website sind keine Metafelder freigegeben.');
+        }
+
+        $this->requireUser();
+        $article = $this->writableArticle($this->int($args, 'article_id'), $this->clang($args));
+        $values = $this->metaFields()->values($article, $args['values'] ?? null);
+
+        $before = $this->state($article->getId(), $article->getClangId());
+        $this->writeMeta($article, $values);
+        $changeId = $this->record('set_article_meta', $article, $before);
+        $this->log('set_article_meta', ['article' => $article->getId(), 'clang' => $article->getClangId(), 'fields' => array_keys($values)]);
+
+        return ['ok' => true, 'article_id' => $article->getId(), 'clang_id' => $article->getClangId(), 'change_id' => $changeId, 'preview_url' => $this->previewUrl($article)];
+    }
+
+    /**
+     * @param array<string, string|null> $values
+     */
+    private function writeMeta(rex_article $article, array $values): void
+    {
+        $sql = rex_sql::factory();
+        $sql->setTable(rex::getTable('article'));
+        $sql->setWhere(['id' => $article->getId(), 'clang_id' => $article->getClangId()]);
+        foreach ($values as $name => $value) {
+            $sql->setValue($name, $value);
+        }
+        $sql->addGlobalUpdateFields();
+        $sql->update();
+        rex_article_cache::delete($article->getId(), $article->getClangId());
+
+        $item = rex_sql::factory();
+        $item->setQuery('SELECT * FROM ' . rex::getTable('article') . ' WHERE id = ? AND clang_id = ?', [$article->getId(), $article->getClangId()]);
+        rex_extension::registerPoint(new rex_extension_point('ART_META_UPDATED', '', [
+            'id' => $article->getId(),
+            'clang' => $article->getClangId(),
+            'article' => $item,
+            'activeItem' => $item,
+        ]));
+    }
+
+    private function metaFields(): MetaFields
+    {
+        return new MetaFields($this->addon, $this);
     }
 
     /**
@@ -924,6 +1005,11 @@ final class Tools
         if (!History::same($before['articles'][0]['status'], $after['articles'][0]['status'])) {
             $result['online'] = ['before' => 1 == $before['articles'][0]['status'], 'after' => 1 == $after['articles'][0]['status']];
         }
+        foreach (MetaFields::changed($before['articles'][0], $after['articles'][0]) as $name) {
+            if ($this->metaFields()->isReleased($name)) {
+                $result['meta'][$name] = ['before' => self::shorten($before['articles'][0][$name]), 'after' => self::shorten($after['articles'][0][$name])];
+            }
+        }
 
         $old = array_column($before['slices'], null, 'id');
         $new = array_column($after['slices'], null, 'id');
@@ -1046,6 +1132,20 @@ final class Tools
             $status = intval($oldStatus);
         }
 
+        $meta = [];
+        $names = MetaFields::changed($entry['state_before']['articles'][0], $entry['state_after']['articles'][0]);
+        if ([] !== $names) {
+            $this->metaFields()->requireReleased($article, $names);
+            foreach ($names as $name) {
+                if (!History::same($state['articles'][0][$name], $entry['state_after']['articles'][0][$name])) {
+                    $conflicts[] = 'Metafeld ' . $name;
+                }
+                if (!History::same($state['articles'][0][$name], $entry['state_before']['articles'][0][$name])) {
+                    $meta[$name] = $entry['state_before']['articles'][0][$name];
+                }
+            }
+        }
+
         $remove = [];
         $insert = [];
         $update = [];
@@ -1087,13 +1187,13 @@ final class Tools
             }
         }
 
-        if (null === $status && [] === $remove && [] === $insert && [] === $update && [] === $order) {
+        if (null === $status && [] === $meta && [] === $remove && [] === $insert && [] === $update && [] === $order) {
             throw new ToolException('Diese Änderung ist bereits zurückgenommen.');
         }
         if ([] !== $order) {
             Access::require('moveSlice[]', 'Blöcke verschieben');
         }
-        if ([] !== $remove || [] !== $insert || [] !== $update || [] !== $order) {
+        if ([] !== $meta || [] !== $remove || [] !== $insert || [] !== $update || [] !== $order) {
             $this->writableArticle($article->getId(), $article->getClangId());
         }
         foreach ([...$insert, ...array_intersect_key($current, $update + array_flip($remove))] as $row) {
@@ -1103,7 +1203,7 @@ final class Tools
             $this->requireTemplateModule($article, intval($row['ctype_id']), intval($row['module_id']));
         }
         if ($this->textsOnly()) {
-            if (null !== $status || [] !== $remove || [] !== $insert || [] !== $order) {
+            if (null !== $status || [] !== $meta || [] !== $remove || [] !== $insert || [] !== $order) {
                 throw new ToolException('Auf dieser Website lassen sich nur Textänderungen zurücknehmen.');
             }
             foreach ($update as $id => $values) {
@@ -1137,6 +1237,9 @@ final class Tools
         }
         if ([] !== $order) {
             $this->writeOrder($article, $order, $current);
+        }
+        if ([] !== $meta) {
+            $this->writeMeta($article, $meta);
         }
         if (null !== $status) {
             $this->writeStatus($article, $status);
@@ -1338,11 +1441,19 @@ final class Tools
         return $article;
     }
 
+    /**
+     * Einstellung „Online-Inhalte ändern“, gilt für Seiten und Datensätze.
+     */
+    public function onlineEditable(): bool
+    {
+        return 1 == $this->addon->getConfig('online_edit');
+    }
+
     private function writableArticle(int $articleId, int $clangId): rex_article
     {
         $article = $this->article($articleId, $clangId);
         Access::requireLiveVersion();
-        if ($article->isOnline() && 1 != $this->addon->getConfig('online_edit')) {
+        if ($article->isOnline() && !$this->onlineEditable()) {
             throw new ToolException('Die Seite „' . $article->getName() . '“ ist online. Online-Seiten dürfen auf dieser Website nicht geändert werden, nur Offline-Seiten.');
         }
 
@@ -1470,12 +1581,12 @@ final class Tools
     /**
      * @return list<string>
      */
-    private function listItems(string $value): array
+    public function listItems(string $value): array
     {
         return array_values(array_filter(array_map('trim', explode(',', $value)), static fn (string $item) => '' !== $item));
     }
 
-    private function mediaValue(string $field, string $file): string
+    public function mediaValue(string $field, string $file): string
     {
         if ('' !== $file && !rex_media::get($file)) {
             throw new ToolException($field . ': Die Datei „' . $file . '“ gibt es im Medienpool nicht.');
@@ -1484,7 +1595,7 @@ final class Tools
         return $file;
     }
 
-    private function linkValue(string $field, string $id): ?int
+    public function linkValue(string $field, string $id): ?int
     {
         if ('' === $id) {
             return null;

@@ -1,5 +1,7 @@
 <?php
 
+use ContentMcp\MetaFields;
+
 $addon = rex_addon::get('content_mcp');
 
 $form = rex_config_form::factory('content_mcp');
@@ -13,6 +15,7 @@ $select->addOption($addon->i18n('edit_scope_texts'), 'texts');
 
 $field = $form->addSelectField('online_edit');
 $field->setLabel($addon->i18n('online_edit'));
+$field->setNotice($addon->i18n('online_edit_note'));
 $select = $field->getSelect();
 $select->addOption($addon->i18n('online_edit_no'), 0);
 $select->addOption($addon->i18n('online_edit_yes'), 1);
@@ -30,6 +33,19 @@ $field->setNotice($addon->i18n('status_switch_note'));
 $select = $field->getSelect();
 $select->addOption($addon->i18n('status_switch_no'), 0);
 $select->addOption($addon->i18n('status_switch_yes'), 1);
+
+$metaFields = MetaFields::available();
+if ([] !== $metaFields) {
+    $field = $form->addSelectField('meta_fields');
+    $field->setLabel($addon->i18n('meta_fields'));
+    $field->setNotice($addon->i18n('meta_fields_note'));
+    $select = $field->getSelect();
+    $select->setMultiple();
+    $select->setSize(min(8, count($metaFields)));
+    foreach ($metaFields as $name => $label) {
+        $select->addOption($label . ' (' . $name . ')', $name);
+    }
+}
 
 $field = $form->addSelectField('blocked_modules');
 $field->setLabel($addon->i18n('blocked_modules'));

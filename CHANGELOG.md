@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.4.0
+
+- Metafelder von Seiten lesen und ändern. Welche, legt die neue Einstellung „Freigegebene Metafelder“ fest; ohne Auswahl keine.
+- Die Einstellung „Online-Seiten ändern“ heißt jetzt „Online-Inhalte ändern“ und gilt auch für Datensätze. **Steht sie auf „nein“, kann die KI Datensätze, die online sind, nicht mehr ändern.** Bei Tabellen ohne Vorgabe `feld=wert` gilt das für alle vorhandenen Datensätze.
+
+Fehler behoben:
+
+- Neue Seiten bekommen das Template ihrer Kategorie, sonst das Standard-Template. Bisher war es das erste zugelassene.
+- Blöcke aus Modulen, bei denen nichts einzugeben ist, lassen sich anlegen.
+
 ## 1.3.0
 
 - Neue Art von Zugang für einen zentralen Server wie Pylon, der für mehrere Personen arbeitet: Verlauf und Protokoll nennen die Person, für die er eine Änderung macht.
