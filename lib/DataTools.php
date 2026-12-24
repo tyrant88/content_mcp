@@ -148,10 +148,20 @@ final class DataTools
             $table = rex_yform_manager_table::get($name);
             $sql = rex_sql::factory();
             $count = $sql->getArray('SELECT COUNT(*) AS c FROM ' . $sql->escapeIdentifier($name))[0]['c'];
-            $list[] = ['table' => $name, 'name' => rex_i18n::translate($table->getName()), 'datasets' => $count];
+            $list[] = ['table' => $name, 'name' => $this->label($table->getName()), 'datasets' => $count];
         }
 
         return $list;
+    }
+
+    /**
+     * Übersetzt „translate:schluessel“ an jeder Stelle: Manche AddOns setzen ein Emoji davor, in Auswahlfeldern stehen mehrere.
+     */
+    private function label(string $text): string
+    {
+        return preg_replace_callback('/translate:([\w.-]+)/', static function (array $match): string {
+            return rex_i18n::hasMsgOrFallback($match[1]) ? rex_i18n::rawMsg($match[1]) : $match[1];
+        }, $text) ?? $text;
     }
 
     /**
@@ -166,12 +176,12 @@ final class DataTools
         $fields = [];
         foreach ($this->fields($table) as $field) {
             $name = $field->getName();
-            $info = ['name' => $name, 'label' => rex_i18n::translate($field->getLabel()), 'type' => $field->getTypeName()];
+            $info = ['name' => $name, 'label' => $this->label($field->getLabel()), 'type' => $field->getTypeName()];
 
             foreach (['choices', 'notice'] as $element) {
                 $value = $field->getElement($element);
                 if (is_string($value) && '' !== $value) {
-                    $info[$element] = $value;
+                    $info[$element] = $this->label($value);
                 }
             }
             if ('be_manager_relation' === $field->getTypeName()) {
@@ -199,7 +209,7 @@ final class DataTools
 
         return [
             'table' => $table->getTableName(),
-            'name' => rex_i18n::translate($table->getName()),
+            'name' => $this->label($table->getName()),
             'fields' => $fields,
             'examples' => $examples,
         ];

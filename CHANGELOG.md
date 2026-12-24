@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.1
+
+Fehler behoben:
+
+- Namen von Tabellen und Feldern sowie Auswahlwerte und Hinweise erscheinen übersetzt, auch wenn vor `translate:` noch etwas steht, zum Beispiel ein Emoji.
+
 ## 1.4.0
 
 - Metafelder von Seiten lesen und ändern. Welche, legt die neue Einstellung „Freigegebene Metafelder“ fest; ohne Auswahl keine.
