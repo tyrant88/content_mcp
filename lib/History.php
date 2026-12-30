@@ -78,6 +78,22 @@ final class History
     }
 
     /**
+     * Einträge, mit denen ein Objekt über bestimmte Werkzeuge angelegt wurde, neueste zuerst.
+     *
+     * @param list<string> $tools
+     * @return list<array<string, mixed>>
+     */
+    public static function creations(array $tools, string $table, int $objectId): array
+    {
+        $rows = rex_sql::factory()->getArray(
+            'SELECT * FROM ' . self::table() . ' WHERE tool IN (' . implode(', ', array_fill(0, count($tools), '?')) . ') AND object_table = ? AND object_id = ? AND state_before IS NULL ORDER BY id DESC',
+            [...$tools, $table, $objectId],
+        );
+
+        return array_map(self::decode(...), $rows);
+    }
+
+    /**
      * @return int Anzahl der gelöschten Einträge
      */
     public static function deleteOlderThan(int $days): int

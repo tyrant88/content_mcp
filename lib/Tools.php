@@ -814,7 +814,7 @@ final class Tools
             throw new ToolException('Kategorien lassen sich hier nicht löschen.');
         }
 
-        if (!History::has('create_article', rex::getTable('article'), $article->getId()) && !History::has('create_preview_copy', rex::getTable('article'), $article->getId())) {
+        if (!$this->createdHere($article, ['create_article', 'create_preview_copy'])) {
             throw new ToolException('Diese Seite wurde nicht über diesen Server angelegt und lässt sich hier nicht löschen.');
         }
 
@@ -853,7 +853,7 @@ final class Tools
         }
         $this->requireStatusPerm($article);
         $status = $args['online'] ? 1 : 0;
-        if (1 === $status && History::has('create_preview_copy', rex::getTable('article'), $article->getId())) {
+        if (1 === $status && $this->createdHere($article, ['create_preview_copy'])) {
             throw new ToolException('Diese Seite ist eine Vorschau-Kopie und geht nicht online. Mach die freigegebenen Änderungen an der Originalseite.');
         }
 
@@ -863,6 +863,24 @@ final class Tools
         $this->log('set_article_status', ['article' => $article->getId(), 'clang' => $article->getClangId(), 'from' => $article->isOnline() ? 1 : 0, 'to' => $status]);
 
         return ['ok' => true, 'article_id' => $article->getId(), 'clang_id' => $article->getClangId(), 'online' => 1 === $status, 'change_id' => $changeId, 'url' => $this->url($article)];
+    }
+
+    /**
+     * Ob die Seite über diesen Server angelegt wurde. REDAXO vergibt die ID einer gelöschten Seite neu,
+     * deshalb zählt nur ein Eintrag im Verlauf, dessen Anlagedatum zu dieser Seite passt.
+     *
+     * @param list<string> $tools
+     */
+    private function createdHere(rex_article $article, array $tools): bool
+    {
+        $created = $this->state($article->getId(), 0)['articles'][0]['createdate'] ?? null;
+        foreach (History::creations($tools, rex::getTable('article'), $article->getId()) as $entry) {
+            if (null !== $created && $created === ($entry['state_after']['articles'][0]['createdate'] ?? null)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
