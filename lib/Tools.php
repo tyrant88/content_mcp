@@ -59,6 +59,9 @@ final class Tools
                 : '- Neue Seiten sind offline. Online stellen ist nicht deine Aufgabe, das macht die Entwicklung nach Prüfung.',
             ...($this->articlesCreatable() ? [] : ['- Neue Seiten anzulegen ist auf dieser Website nicht freigegeben. Braucht es eine, sag der Person, dass sie im Backend angelegt werden muss.']),
             ...($this->metaFields()->enabled() ? ['- Angaben zur Seite als Ganzes, etwa Datum, Ort oder Vorschaubild, stehen in Metafeldern: get_article zeigt sie unter „meta“, bei Auswahlfeldern mit den zulässigen Werten.' . ($this->textsOnly() ? ' Du kannst sie nur lesen.' : ' Ändern mit set_article_meta. Sieh dir vor dem Ausfüllen eine ähnliche Seite an und schreib die Angaben in derselben Form. Fehlt der Person eine Angabe, frag nach, statt sie zu erfinden.')] : []),
+            ...($this->articlesCreatable() ? [$this->onlineEditable()
+                ? '- Änderungen an einer Seite, die online ist, zeigst du der Person zuerst an einer Kopie: neue, entfernte oder verschobene Blöcke, geändertes Aussehen, neue oder umgeschriebene Textabschnitte. Lege dazu mit create_preview_copy eine Vorschau-Kopie an, ändere nur dort und gib der Person den Vorschau-Link der Kopie. Erst nach ihrer Freigabe machst du genau dieselben Änderungen an der Originalseite und löschst danach die Kopie mit delete_article. Direkt an der Originalseite änderst du nur kleine Textkorrekturen, etwa einen Tippfehler oder eine Zahl, oder wenn die Person es ausdrücklich so will. Baue die Kopie nicht aus einzelnen Blöcken nach. Für anderes ist create_preview_copy nicht da: Neue Seiten legst du mit create_article an.'
+                : '- Soll sich eine Seite ändern, die online ist: Lege mit create_preview_copy eine Vorschau-Kopie an, ändere dort und gib der Person den Vorschau-Link der Kopie. Die Originalseite kannst du nicht ändern. Sag der Person, dass der freigegebene Stand im Backend übernommen werden muss. Baue die Kopie nicht aus einzelnen Blöcken nach. Für anderes ist create_preview_copy nicht da: Neue Seiten legst du mit create_article an.'] : []),
             '- Nenne nach jeder Änderung den Vorschau-Link der Seite (preview_url), vollständig und unverändert.',
             '- Jede Änderung über diesen Server wird mit dem Stand davor gespeichert und lässt sich mit undo_change zurücknehmen, auch das Löschen. list_changes zeigt die bisherigen Änderungen, auch aus früheren Gesprächen und von anderen Personen („by“ nennt den Zugang). Änderungen eines anderen Zugangs nimmst du nur zurück, wenn die Person das ausdrücklich verlangt. Änderungen, die jemand im Backend gemacht hat, stehen dort nicht.',
             '- Sprich mit der Person ohne Technik: keine IDs und Feldnamen, außer sie fragt danach.',
@@ -99,6 +102,9 @@ final class Tools
                 'category_id' => ['type' => 'integer', 'description' => 'ID der Kategorie. Oberste Ebene einer Website: die category_id aus „websites“ in get_structure.'],
                 'name' => ['type' => 'string'],
             ], ['category_id', 'name'], false);
+            $create[] = $this->definition('create_preview_copy', 'Legt von einer Online-Seite eine Vorschau-Kopie an: offline, in derselben Kategorie, mit allen Blöcken und Metafeldern in allen Sprachen, Name mit dem Zusatz „Kopie“. Nur dafür da, der Person eine Änderung zu zeigen, bevor sie an der Originalseite gemacht wird. Die Kopie lässt sich nicht online stellen und wird nach der Freigabe mit delete_article gelöscht. Nicht geeignet, um neue Seiten nach dem Muster einer vorhandenen anzulegen.', [
+                'article_id' => ['type' => 'integer'],
+            ], ['article_id'], false);
         }
 
         $meta = [];
@@ -201,6 +207,7 @@ final class Tools
             'move_slice' => $this->moveSlice($args),
             'delete_slice' => $this->deleteSlice($args),
             'create_article' => $this->createArticle($args),
+            'create_preview_copy' => $this->createPreviewCopy($args),
             'set_article_meta' => $this->setArticleMeta($args),
             'delete_article' => $this->deleteArticle($args),
             'set_article_status' => $this->setArticleStatus($args),
@@ -680,6 +687,58 @@ final class Tools
     }
 
     /**
+     * @param array<mixed> $args
+     * @return array<string, mixed>
+     */
+    private function createPreviewCopy(array $args): array
+    {
+        if (!$this->articlesCreatable()) {
+            throw new ToolException('Neue Seiten anzulegen ist auf dieser Website nicht freigegeben, das gilt auch für Kopien.');
+        }
+
+        $this->requireUser();
+        $source = $this->article($this->int($args, 'article_id'), rex_clang::getStartId(), false);
+        if (!$source->isOnline()) {
+            throw new ToolException('Die Seite „' . $source->getName() . '“ ist offline. Eine Vorschau-Kopie gibt es nur von Online-Seiten, Offline-Seiten änderst du direkt.');
+        }
+        $categoryId = $source->getCategoryId();
+        Access::require('copyArticle[]', 'Seiten kopieren');
+        if (!Access::category($categoryId)) {
+            throw Access::denied('in dieser Kategorie arbeiten');
+        }
+        try {
+            $this->requireReachable($categoryId);
+        } catch (ToolException) {
+            throw new ToolException('Die Seite liegt außerhalb der Websites, eine Kopie daneben wäre nicht aufrufbar.');
+        }
+
+        $newId = rex_article_service::copyArticle($source->getId(), $categoryId);
+        if (false === $newId) {
+            throw new ToolException('Die Seite ließ sich nicht kopieren.');
+        }
+
+        if (class_exists(rex_yrewrite::class)) {
+            // yrewrite erneuert seine Pfade bei neuen Artikeln nur im Backend
+            rex_yrewrite::generatePathFile([]);
+        }
+
+        $article = $this->article($newId, rex_clang::getStartId(), false);
+        $changeId = History::record('create_preview_copy', rex::getTable('article'), $article->getId(), 0, null, $this->state($article->getId(), 0));
+        $this->log('create_preview_copy', ['article' => $article->getId(), 'source' => $source->getId(), 'name' => $article->getName()]);
+
+        return [
+            'ok' => true,
+            'article_id' => $article->getId(),
+            'source_article_id' => $source->getId(),
+            'name' => $article->getName(),
+            'online' => false,
+            'note' => 'Die Vorschau-Kopie ist offline und enthält alle Blöcke und Metafelder des Originals in allen Sprachen. Sie lässt sich nicht online stellen. Nach der Freigabe mit delete_article löschen.',
+            'change_id' => $changeId,
+            'preview_url' => $this->previewUrl($article),
+        ];
+    }
+
+    /**
      * Wie die Vorauswahl im Backend: das Template der Kategorie, sonst das Standard-Template.
      * Ist es dort nicht zugelassen, nimmt rex_article_service das erste erlaubte.
      */
@@ -755,7 +814,7 @@ final class Tools
             throw new ToolException('Kategorien lassen sich hier nicht löschen.');
         }
 
-        if (!History::has('create_article', rex::getTable('article'), $article->getId())) {
+        if (!History::has('create_article', rex::getTable('article'), $article->getId()) && !History::has('create_preview_copy', rex::getTable('article'), $article->getId())) {
             throw new ToolException('Diese Seite wurde nicht über diesen Server angelegt und lässt sich hier nicht löschen.');
         }
 
@@ -794,6 +853,9 @@ final class Tools
         }
         $this->requireStatusPerm($article);
         $status = $args['online'] ? 1 : 0;
+        if (1 === $status && History::has('create_preview_copy', rex::getTable('article'), $article->getId())) {
+            throw new ToolException('Diese Seite ist eine Vorschau-Kopie und geht nicht online. Mach die freigegebenen Änderungen an der Originalseite.');
+        }
 
         $before = $this->state($article->getId(), $article->getClangId());
         $this->writeStatus($article, $status);
@@ -995,7 +1057,11 @@ final class Tools
         $before = $entry['state_before'];
         $after = $entry['state_after'];
         if (null === $before) {
-            return ['change' => 'undo_change' === $entry['tool'] ? 'gelöschte Seite zurückgeholt' : 'Seite angelegt'];
+            return ['change' => match ($entry['tool']) {
+                'undo_change' => 'gelöschte Seite zurückgeholt',
+                'create_preview_copy' => 'Vorschau-Kopie angelegt',
+                default => 'Seite angelegt',
+            }];
         }
         if (null === $after) {
             return ['change' => 'Seite gelöscht'];

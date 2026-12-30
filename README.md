@@ -8,6 +8,7 @@ Die Verbindung läuft über das [Model Context Protocol](https://modelcontextpro
 
 - Seitenbaum, Seiten, Module und deren Einstellungen lesen
 - Seiten anlegen, wenn du das in den Einstellungen erlaubst
+- Änderungen an Online-Seiten erst an einer Vorschau-Kopie zeigen (nur wenn Seiten anlegen erlaubt ist)
 - Blöcke anlegen, ändern, verschieben und löschen
 - freigegebene Metafelder von Seiten lesen und ändern, zum Beispiel Datum oder Vorschaubild
 - Datensätze aus freigegebenen YForm-Tabellen lesen, anlegen und ändern
@@ -23,7 +24,7 @@ Die Verbindung läuft über das [Model Context Protocol](https://modelcontextpro
 - Kategorien anlegen oder löschen
 - mehr als der REDAXO-Benutzer, unter dem sie arbeitet
 
-Neue Seiten sind immer offline.
+Neue Seiten sind immer offline, auch Kopien.
 
 ## Voraussetzungen
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.0
+
+- Vorschau-Kopie (`create_preview_copy`): Von einer Online-Seite entsteht eine Offline-Kopie mit allen Blöcken und Metafeldern in allen Sprachen, um eine Änderung zu zeigen, bevor sie am Original gemacht wird. Die Kopie lässt sich über den Server nicht online stellen und wie eine über den Server angelegte Seite löschen. Gibt es nur, wenn „Neue Seiten anlegen“ erlaubt ist; der REDAXO-Benutzer braucht das Recht „Artikel kopieren“. Ein allgemeines Kopieren von Seiten ist das nicht.
+- Neue Regel für die KI: Änderungen an Online-Seiten erst an einer Offline-Kopie zeigen. Steht „Online-Inhalte ändern“ auf „nein“, ist das der einzige Weg, und der freigegebene Stand wird im Backend übernommen. Steht es auf „ja“, arbeitet die KI ebenfalls erst an der Kopie und zieht die Änderungen nach der Freigabe am Original nach; nur kleine Textkorrekturen macht sie direkt.
+
 ## 1.4.1
 
 Fehler behoben:
